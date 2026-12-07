@@ -1,8 +1,8 @@
-# بک‌اند اتوکالا
+# بک‌اند هامان پارت
 
 - [نسخه]: Node.js 22.23 یا بالاتر لازم. ذخیره در SQLite. بسته اجرایی اضافه نیست.
 - [داده]: ۱۲ کالای نمونه. قیمت و موجودی نمایشی. `node server/demo.mjs`، ۳۰ سفارش، ۶ مشتری و ۳ عضو خبر ساختگی می‌سازد. نشانی و نام، نشان نمونه دارند؛ ایمیل‌ها `example.test` هستند. رمز ورود آماده ندارد.
-- [پرداخت]: دستی. سفارش اول `pending_payment`. پرداخت بانکی وصل نیست. ثبت سفارش یعنی پرداخت نشده.
+- [پرداخت]: در دمو، سفارش اول `pending_payment` است. در محیط عمومی پیش از فروش، سرور سفارش تازه و تأیید دستی پرداخت را رد می‌کند. [راهنمای استقرار](../deploy/README.md)
 - [راه‌اندازی]: از ریشه، `node server/index.mjs`. پیش‌فرض `127.0.0.1:3001`.
 - [ساخت]: اول `npm.cmd run build`. همان سرور، پوشه `dist` را هم می‌دهد.
 - [مدیر]: `node server/admin.mjs --email admin@example.test --name "مدیر فروشگاه"`. رمز در ترمینال پنهان. رمز پیش‌فرض نیست. ایمیل نمونه را عوض کن.
@@ -70,7 +70,7 @@
 | PATCH | `/api/admin/products/:id` | مدیر؛ فیلدهای تغییر → `{product}` |
 | PATCH | `/api/admin/orders/:id` | مدیر؛ `{status}` → `{order}` |
 | POST | `/api/admin/categories` | مدیر؛ `{title,icon}` → `{category}` |
-| PATCH | `/api/admin/settings` | مدیر؛ `{storeName?,shippingFee?,freeShippingThreshold?,contactEmail?,contactPhone?}` → `{settings}` |
+| PATCH | `/api/admin/settings` | مدیر؛ `{storeName?,shippingFee?,freeShippingThreshold?,shippingMethod?,shippingPolicy?,returnsPolicy?,contactEmail?,contactPhone?,contactAddress?}` → `{settings}` |
 
 - [کالا]: `{id,name,sku,brand,price,oldPrice?,category,label,visual,color,description,stock,vehicles}`. دسته با عنوان دقیق. `vehicles` فهرست مدل خودرو.
 - [شکل]: `oil`, `filter`, `brake`, `coolant`, `spark`, `wiper`, `spray`. رنگ: `amber`, `cream`, `red`, `blue`.
@@ -80,6 +80,6 @@
 - [گزارش]: `reports.byStatus` فهرست `{status,count,total}` از همه داده. `reports.byDay` فهرست `{date,count,total}` برای ۳۰ روز به وقت تهران. تعداد روز همه سفارش‌ها؛ جمع روز فقط وضعیت پرداخت‌شده و پس از آن. شمار عضو خبر از `metrics.subscribers`، نه اندازه صفحه.
 - [صفحه]: `limit` از ۱ تا ۲۰۰؛ پیش‌فرض ۲۰۰. `offset` از ۰ تا ۱۰۰۰۰۰۰. گزارش و آمار، از همه داده؛ محدود به صفحه نیست.
 - [جست‌وجو]: `query` تا ۱۲۰ نویسه؛ شناسه، نام، ایمیل و همراه. رقم فارسی و عربی عادی می‌شود. `status` اختیاری؛ یکی از وضعیت‌های سفارش یا `all`. `pagination.total` شمار نتیجه فیلتر. روی سفارش‌های خود کاربر و مدیر کار می‌کند.
-- [تنظیمات]: `{storeName,shippingFee,freeShippingThreshold,paymentMode:'manual',demo:true,contactEmail?,contactPhone?}`.
+- [تنظیمات]: کاتالوگ `checkoutOpen` را از وضعیت سرور می‌گیرد. `demo` وضعیت داده را نشان می‌دهد. مقدار `null` در `freeShippingThreshold` یعنی آستانه ارسال رایگان غیرفعال است. اطلاعات ارسال، بازگشت و تماس عمومی هستند.
 - [مرز]: `/admin` و `/api/admin/**` روی فروشگاه همیشه ۴۰۴؛ کوکی مدیر هم راه نمی‌دهد. روی میزبان مدیر، نشست مدیر لازم. فایل جاوااسکریپت راز ندارد؛ قفل داده و نوشتن در سرور است.
 - [تست]: `createApp({dbPath,seed,reservationTtlMs,distPath,allowedOrigins,production,trustProxy,secureCookies,publicHost,adminHost,logger})` از `server/app.mjs`. خروجی `{server,store,handler,close}`. اول `server.listen(0,'127.0.0.1')`؛ پایان `await close()`. درخواست مدیر، `Host: localhost:<port>` بدهد. `store.expireReservations(now)` برای آزمون مهلت، شمار آزادشده می‌دهد.

@@ -1,6 +1,6 @@
 import {beforeEach,it,expect,vi} from 'vitest'
 import {render,screen,act,fireEvent,waitFor} from '@testing-library/react'
-import {AccountDialog} from '../../src/CommerceDialogs'
+import {AccountDialog} from '../../src/AccountDialog'
 import {api} from '../../src/api'
 vi.mock('../../src/api',async original=>({...await original<typeof import('../../src/api')>(),api:vi.fn()}))
 beforeEach(()=>{vi.mocked(api).mockReset()})

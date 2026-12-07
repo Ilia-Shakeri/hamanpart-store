@@ -7,7 +7,7 @@ import type { CartItem,Product,Settings } from '../../src/types'
 
 const product:Product={id:1,name:'روغن نمونه',sku:'OIL-TEST',brand:'برند نمونه',price:100000,category:'روغن',label:'',visual:'oil',color:'amber',description:'کالای نمونه برای آزمون سبد',stock:3,vehicles:[]}
 const second:Product={...product,id:2,name:'فیلتر نمونه',sku:'FILTER-TEST',visual:'filter',price:50000}
-const settings:Settings={storeName:'اتوکالا',shippingFee:85000,freeShippingThreshold:300000,paymentMode:'manual',demo:true}
+const settings:Settings={storeName:'هامان پارت',shippingFee:85000,freeShippingThreshold:300000,paymentMode:'manual',demo:true}
 type Props=ComponentProps<typeof CartDrawer>
 const callbacks=()=>({onClose:vi.fn(),onBrowse:vi.fn(),onCheckout:vi.fn(),onRecover:vi.fn(),onInspect:vi.fn()})
 
@@ -83,7 +83,7 @@ it('recalculates the estimate from live delivery settings including a zero thres
   view.rerender({settings:{...settings,freeShippingThreshold:0}})
   expect(total()).toContain(formatPrice(200000))
   expect(screen.getByText('هزینه ارسال نمونه برای این سبد صفر است')).toBeTruthy()
-  expect(screen.getByText('بدون هزینه نمونه')).toBeTruthy()
+  expect(screen.getByText('بدون هزینه')).toBeTruthy()
   expect(document.body.textContent).not.toContain('NaN')
 })
 

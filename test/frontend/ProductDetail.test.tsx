@@ -58,7 +58,7 @@ it('falls back on a failed photo and disables the image action without blocking 
   render(<ProductDetail {...props}/>)
   fireEvent.error(screen.getByRole('img'))
   expect(screen.queryByRole('img')).toBeNull()
-  expect((screen.getByRole('button',{name:'نمایش تصویر بزرگ کالا'}) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button',{name:'تصویر بارگذاری نشد'}) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByText('تصویر بارگذاری نشد')).toBeTruthy()
   expect((screen.getByRole('button',{name:'افزودن به سبد',exact:true}) as HTMLButtonElement).disabled).toBe(false)
 })
@@ -67,9 +67,9 @@ it('has an honest empty-image and unknown-fit state and preserves favorite actio
   const view=render(<ProductDetail {...props} product={{...product,visual:'unknown',sku:'UNKNOWN',vehicles:[]}} onFavorite={favorite}/>)
   expect(screen.queryByRole('button',{name:'نمایش تصویر بزرگ کالا'})).toBeNull()
   expect(screen.getByText('تصویر این کالا در دسترس نیست.')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button',{name:`نشان کردن ${product.name}`}));expect(favorite).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button',{name:'نشان کالا'}));expect(favorite).toHaveBeenCalledOnce()
   view.rerender(<ProductDetail {...props} saved/>)
-  expect(screen.getByRole('button',{name:`حذف نشان ${product.name}`}).getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByRole('button',{name:'نشان کالا'}).getAttribute('aria-pressed')).toBe('true')
 })
 it('hands off to the cart only after requesting product close',()=>{
   const calls:string[]=[]

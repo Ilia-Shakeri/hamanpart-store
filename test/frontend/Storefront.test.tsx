@@ -5,10 +5,48 @@ import { categories,products,vehicles } from '../../server/seed.mjs'
 import type { CartItem,Catalog } from '../../src/types'
 import * as network from '../../src/api'
 
-const catalog={products:products.map((product:object,index:number)=>({...product,id:index+1})),categories:categories.map((category:{title:string},index:number)=>({...category,id:index+1,count:2})),vehicles,settings:{demo:true,paymentMode:'manual',storeName:'اتوکالا',shippingFee:85000,freeShippingThreshold:2000000}} as Catalog
+const catalog={products:products.map((product:object,index:number)=>({...product,id:index+1})),categories:categories.map((category:{title:string},index:number)=>({...category,id:index+1,count:2})),vehicles,settings:{demo:true,paymentMode:'manual',storeName:'هامان پارت',shippingFee:85000,freeShippingThreshold:2000000}} as Catalog
 function show(){render(<Storefront catalog={catalog} cart={[]} setCart={()=>{}} user={null} onAccount={()=>{}} onRefresh={()=>{}} notify={()=>{}}/>)}
+it('shows pre-launch policies and product details without offering checkout or newsletter',()=>{
+  const prelaunch={...catalog,settings:{...catalog.settings,demo:false,checkoutOpen:false,shippingMethod:'روش ارسال آزمون',shippingPolicy:'تعرفه و محدوده تأییدشده فروشگاه'}}
+  render(<Storefront catalog={prelaunch} cart={[{productId:1,quantity:1}]} setCart={()=>{}} user={null} onAccount={()=>{}} onRefresh={()=>{}} notify={()=>{}}/>)
+  expect(screen.getByText(/پیش از آغاز فروش/)).toBeTruthy()
+  expect(screen.queryByRole('button',{name:/^سبد خرید،|^افزودن .*به سبد/})).toBeNull()
+  expect(screen.queryByRole('button',{name:'ثبت شماره خبرنامه'})).toBeNull()
+  fireEvent.click(screen.getByRole('button',{name:'ارسال سفارش'}))
+  expect(within(screen.getByRole('dialog')).getByText('تعرفه و محدوده تأییدشده فروشگاه')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:'بستن'}))
+  fireEvent.click(screen.getByRole('button',{name:`مشخصات ${catalog.products[0].name}`}))
+  expect(within(screen.getByRole('dialog')).getByText('ثبت سفارش هنوز فعال نیست.')).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'افزودن به سبد'})).toBeNull()
+})
+it('shows the new brand in the header, footer and about dialog', () => {
+  const scroll = vi.fn()
+  vi.stubGlobal('scrollTo', scroll)
+  show()
+  for (const landmark of ['banner', 'contentinfo']) {
+    const logo = within(screen.getByRole(landmark)).getByRole('button', { name: 'هامان پارت، بازگشت به بالای صفحه' })
+    expect(logo.querySelector('.brand-logo-stripes')).toBeTruthy()
+    expect(logo.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(logo.querySelector('svg')?.classList.contains('brand-logo-light')).toBe(landmark === 'contentinfo')
+    fireEvent.click(logo)
+  }
+  expect(scroll).toHaveBeenCalledTimes(2)
+  expect(scroll).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+  fireEvent.click(screen.getByRole('button', { name: 'درباره ما' }))
+  expect(within(screen.getByRole('dialog')).getByText(/^هامان پارت برای انتخاب/)).toBeTruthy()
+})
 it('has no management shortcut on the public store and all catalog products have local photos',()=>{show();expect(screen.queryByRole('button',{name:'پنل مدیریت'})).toBeNull();expect(screen.queryByText('ورود به پنل مدیریت')).toBeNull();const images=screen.getAllByRole('img');expect(images).toHaveLength(12);expect(images.every(image=>image.getAttribute('src')?.startsWith('/products/'))).toBe(true)})
 it('searches SKU and brand and keeps category matches exact',()=>{show();const search=screen.getByRole('searchbox',{name:'جست‌وجوی کالا'});fireEvent.change(search,{target:{value:'FLT-SRK'}});expect(screen.getAllByRole('article')).toHaveLength(2);fireEvent.change(search,{target:{value:''}});fireEvent.click(screen.getByRole('button',{name:'لنت و ترمز',exact:true}));expect(screen.getAllByRole('article')).toHaveLength(2)})
+it('keeps a literal category named همه separate from the all-products filter',()=>{
+  const custom={...catalog,categories:[...catalog.categories,{id:99,title:'همه',icon:'oil',count:1}],products:catalog.products.map((product,index)=>index===0?{...product,category:'همه'}:product)}
+  render(<Storefront catalog={custom} cart={[]} setCart={()=>{}} user={null} onAccount={()=>{}} onRefresh={()=>{}} notify={()=>{}}/>)
+  const [all, category]=screen.getAllByRole('button',{name:'همه',exact:true})
+  fireEvent.click(category)
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  fireEvent.click(all)
+  expect(screen.getAllByRole('article')).toHaveLength(custom.products.length)
+})
 it('submits the header search across all products after clearing an old category filter',()=>{
   show();fireEvent.click(screen.getByRole('button',{name:'لنت و ترمز',exact:true}))
   fireEvent.change(screen.getByRole('searchbox',{name:'جست‌وجو در فروشگاه'}),{target:{value:'FLT-SRK'}})

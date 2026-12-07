@@ -102,3 +102,33 @@ test('production fails closed until distinct DNS hosts and secure cookies are co
   assert.match(login.headers['set-cookie'][0], /; Secure/)
   assert.equal(/Domain=/i.test(login.headers['set-cookie'][0]), false)
 })
+
+test('pre-launch serves an empty catalog and lets staff prepare it without opening orders', async t => {
+  const host = 'shop.example.test'
+  const adminHost = 'admin.shop.example.test'
+  const f = await fixture(t, { production:true, publicHost:host, adminHost, secureCookies:true })
+  const catalog = await f.request('/api/catalog', {host})
+  assert.deepEqual(catalog.data.products, [])
+  assert.equal(catalog.data.settings.demo, false)
+  assert.equal(catalog.data.settings.checkoutOpen, false)
+  assert.equal(catalog.data.settings.freeShippingThreshold, null)
+  for (const path of ['/api/orders','/api/quote','/api/auth/register','/api/subscribe']) {
+    const response = await f.request(path, {host,method:'POST',data:{}})
+    assert.equal(response.status,503,path)
+  }
+  assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM orders').get().count,0)
+  assert.equal(f.store.db.prepare("SELECT COUNT(*) AS count FROM users WHERE role='customer'").get().count,0)
+  assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM subscribers').get().count,0)
+  const login = await f.request('/api/auth/login', {host:adminHost,method:'POST',data:f.credentials})
+  assert.equal(login.status,200)
+  const headers = {Cookie:login.headers['set-cookie'][0].split(';')[0], Origin:`https://${adminHost}`}
+  const patch = (path,data) => f.request(path,{host:adminHost,method:'PATCH',headers,data})
+  assert.equal((await patch('/api/admin/settings',{checkoutOpen:true})).status,400)
+  assert.equal((await patch('/api/admin/orders/AK-TEST-0001',{status:'paid'})).status,409)
+  const shipping = {shippingFee:42000,freeShippingThreshold:null,shippingMethod:'روش آزمون',shippingPolicy:'شرایط ارسال آزمون',returnsPolicy:'شرایط بازگشت آزمون',contactPhone:'+98 21 1234 5678',contactEmail:'support@example.test',contactAddress:'نشانی عمومی آزمون'}
+  assert.equal((await patch('/api/admin/settings',shipping)).status,200)
+  const updated = await f.request('/api/catalog',{host,headers:{'If-None-Match':catalog.headers.etag}})
+  assert.equal(updated.status,200)
+  for (const [key,value] of Object.entries(shipping)) assert.equal(updated.data.settings[key],key==='contactPhone'?'02112345678':value)
+  assert.equal(updated.data.settings.checkoutOpen,false)
+})

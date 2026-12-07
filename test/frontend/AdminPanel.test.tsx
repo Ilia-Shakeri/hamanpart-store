@@ -30,7 +30,7 @@ it('opens category goods with an exact category filter and clears the old search
   fireEvent.click(screen.getByRole('button', { name: 'محصولات', exact: true }))
   fireEvent.change(screen.getByRole('searchbox', { name: 'جست‌وجوی کالا' }), { target: { value: 'نام غایب' } })
   fireEvent.click(screen.getByRole('button', { name: 'دسته‌بندی‌ها', exact: true }))
-  fireEvent.click(screen.getByRole('button', { name: 'کالاهای روغن', exact: true }))
+  fireEvent.click(screen.getByRole('button', { name: 'مشاهده کالاهای روغن', exact: true }))
   expect(screen.getByText('روغن اصلی')).toBeTruthy()
   expect(screen.queryByText('فیلتر روغن ویژه')).toBeNull()
   expect(screen.getByRole('searchbox', { name: 'جست‌وجوی کالا' }).getAttribute('value')).toBe('')
@@ -106,7 +106,7 @@ it('makes the phone background inert and releases the menu on desktop resize', a
 it('never presents old order matches after a new search fails and retries the current search', async () => {
   show()
   await screen.findByRole('button', { name: `جزئیات سفارش ${order.id}` })
-  fireEvent.click(screen.getByRole('button', { name: /سفارش‌ها/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^سفارش‌ها/ }))
   await screen.findByRole('button', { name: `جزئیات سفارش ${order.id}` })
   mocked.mockImplementation(async path => {
     if (path.startsWith('/admin/orders?')) throw new Error('جست‌وجو دریافت نشد')
@@ -120,6 +120,22 @@ it('never presents old order matches after a new search fails and retries the cu
   fireEvent.click(screen.getByRole('button', { name: 'تلاش دوباره' }))
   await screen.findByText('سفارشی با این مشخصات پیدا نشد.')
   expect(mocked.mock.calls.at(-1)?.[0]).toContain(new URLSearchParams({ query: 'نام تازه' }).toString())
+})
+
+it('updates the dashboard even when a filtered order refresh fails', async () => {
+  show()
+  await screen.findByRole('button', { name: `جزئیات سفارش ${order.id}` })
+  fireEvent.click(screen.getByRole('button', { name: /^سفارش‌ها/ }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'جست‌وجو در همه سفارش‌ها' }), { target: { value: 'مشتری' } })
+  await screen.findByRole('button', { name: `جزئیات سفارش ${order.id}` })
+  mocked.mockImplementation(async path => {
+    if (path.startsWith('/admin/orders?')) throw new Error('صفحه سفارش در دسترس نیست')
+    return { ...overview, metrics: { ...overview.metrics, customers: 27 } } as never
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'دریافت تازه‌ترین اطلاعات' }))
+  await screen.findByText('صفحه سفارش در دسترس نیست')
+  fireEvent.click(screen.getByRole('button', { name: 'داشبورد' }))
+  expect(screen.getByText('۲۷', {exact:false})).toBeTruthy()
 })
 
 it('keeps a failed category draft, blocks duplicate writes, and allows a successful retry', async () => {

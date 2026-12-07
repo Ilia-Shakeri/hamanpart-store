@@ -1,3 +1,5 @@
+import { BrandLogo } from './BrandLogo'
+
 export type IconName =
   | 'arrow'
   | 'bag'
@@ -30,6 +32,10 @@ export type IconName =
   | 'wiper'
   | 'spray'
   | 'refresh'
+  | 'book'
+  | 'logout'
+  | 'download'
+  | 'eye'
 
 export function categoryIcon(name: string): IconName {
   const icons: Record<string, IconName> = {oil:'oil', filter:'air-filter', brake:'brake', spark:'spark-plug', wiper:'wiper', spray:'spray', coolant:'oil'}
@@ -80,6 +86,10 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
     wiper: <><path d="m3 16 2-9a16 16 0 0 1 14 0l2 9H3ZM12 18l6-9M10 17 5 11M5 8l3 4M16 9l3 2"/><circle cx="12" cy="19" r="2"/></>,
     spray: <><path d="M8 3h11v3h-6l-2 5H7l1-8ZM13 6l4 4M7 11h5l3 5v5H4v-5l3-5ZM19 12h2m-3 4h3M7 16h5"/></>,
     refresh: <><path d="M20 10a8 8 0 0 0-14-4L3 9m0-5v5h5M4 14a8 8 0 0 0 14 4l3-3m0 5v-5h-5"/></>,
+    book: <><path d="M12 7a7 7 0 0 0-8-2v14a9 9 0 0 1 8 1 9 9 0 0 1 8-1V5a7 7 0 0 0-8 2Zm0 0v13"/></>,
+    logout: <><path d="M11 4H5v16h6m3-5 3-3-3-3m3 3H9"/></>,
+    download: <><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></>,
+    eye: <><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></>,
   }
   return <svg {...common} className={`site-icon icon-${name}`} data-icon={name} focusable="false">{paths[name]}</svg>
 }
@@ -104,9 +114,8 @@ export function ProductVisual({ type }: { type: string }) {
 
 export function Logo({ light = false }: { light?: boolean }) {
   return (
-    <button className={`logo ${light ? 'logo-light' : ''}`} onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })} aria-label="اتوکالا">
-      <span className="logo-mark"><span /></span>
-      <span className="logo-text"><strong>اتوکالا</strong><small>AUTOKALA</small></span>
+    <button type="button" className="logo" aria-label="هامان پارت، بازگشت به بالای صفحه" onClick={() => window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
+      <BrandLogo light={light} decorative />
     </button>
   )
 }

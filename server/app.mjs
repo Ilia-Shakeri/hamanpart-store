@@ -27,9 +27,16 @@ function body(req) {
   })
 }
 
-export function createApp({ dbPath, seed = true, reservationTtlMs = 24*60*60*1000, distPath = resolve(root,'dist'), allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').filter(Boolean), production = process.env.NODE_ENV === 'production', trustProxy = process.env.TRUST_PROXY === 'true', secureCookies = process.env.SECURE_COOKIES === 'true', publicHost = process.env.PUBLIC_HOST, adminHost = process.env.ADMIN_HOST, logger = console } = {}) {
+export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, distPath = resolve(root,'dist'), allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').filter(Boolean), production = process.env.NODE_ENV === 'production', trustProxy = process.env.TRUST_PROXY === 'true', secureCookies = process.env.SECURE_COOKIES === 'true', publicHost = process.env.PUBLIC_HOST, adminHost = process.env.ADMIN_HOST, logger = console } = {}) {
   const hostBoundary = createHostBoundary({ publicHost,adminHost,production,secureCookies })
-  const store = createStore({ dbPath, seed, reservationTtlMs })
+  if (production && seed) throw new Error('Production cannot seed a demo catalog.')
+  const store = createStore({ dbPath, seed: seed ?? !production, reservationTtlMs })
+  if (production && (store.settings().demo !== false || store.db.prepare("SELECT 1 FROM meta WHERE key='demo_content_v1'").get())) {
+    store.close()
+    throw new Error('Production requires a separate database without demo data.')
+  }
+  const checkoutOpen = !production
+  const publicSettings = config => ({ ...config, checkoutOpen })
   const limits = new Map()
   const files = new Map()
   const originAllowlist = new Set([...allowedOrigins,...(!production ? allowedLocalOrigins : [])])
@@ -141,10 +148,18 @@ export function createApp({ dbPath, seed = true, reservationTtlMs = 24*60*60*100
       rateLimit(`all:${ip}`,300,60000)
       if (!['GET','HEAD'].includes(method)) checkOrigin(req,isAdminHost)
       const user = sessionUser(store,req,isAdminHost,cookieSecure)
+      if (!checkoutOpen && method === 'POST' && ['/api/quote','/api/orders','/api/subscribe','/api/auth/register'].includes(path)) {
+        if (isAdminHost && path === '/api/auth/register') throw new AppError(404,'مسیر پیدا نشد.')
+        throw new AppError(503,'ثبت سفارش و عضویت آنلاین هنوز فعال نیست.')
+      }
       if (path === '/api/context' && method === 'GET') return send(res,200,context)
       if (path === '/api/catalog' && method === 'GET') {
         sweepReservations()
-        if (!catalogCache) { const value = store.catalog(); catalogCache = {value,etag:`"${sha256(JSON.stringify(value))}"`} }
+        if (!catalogCache) {
+          const catalog = store.catalog()
+          const value = { ...catalog, settings: publicSettings(catalog.settings) }
+          catalogCache = {value,etag:`"${sha256(JSON.stringify(value))}"`}
+        }
         if (req.headers['if-none-match'] === catalogCache.etag) { res.writeHead(304,{'ETag':catalogCache.etag,'Cache-Control':'no-cache'}); return res.end() }
         return send(res,200,catalogCache.value,{'ETag':catalogCache.etag,'Cache-Control':'no-cache'})
       }
@@ -217,7 +232,7 @@ export function createApp({ dbPath, seed = true, reservationTtlMs = 24*60*60*100
           const cutoff = new Date(Date.now()+3.5*60*60*1000); cutoff.setUTCDate(cutoff.getUTCDate()-29)
           const reports = {byStatus:store.db.prepare('SELECT status,COUNT(*) AS count,SUM(total) AS total FROM orders GROUP BY status ORDER BY status').all(),byDay:store.db.prepare("SELECT date(created_at,'+03:30') AS date,COUNT(*) AS count,SUM(CASE WHEN status IN ('paid','processing','shipped','completed') THEN total ELSE 0 END) AS total FROM orders WHERE date(created_at,'+03:30')>=? GROUP BY date(created_at,'+03:30') ORDER BY date").all(cutoff.toISOString().slice(0,10))}
           const catalog = store.catalog()
-          return send(res,200,{metrics,...pageOrders(url),reports,products:catalog.products,categories:catalog.categories,subscribers:store.db.prepare('SELECT id,phone,consent_at AS consentAt FROM subscribers ORDER BY id DESC LIMIT 200').all()})
+          return send(res,200,{metrics,...pageOrders(url),reports,products:catalog.products,categories:catalog.categories,demo:catalog.settings.demo,settings:publicSettings(catalog.settings),subscribers:store.db.prepare('SELECT id,phone,consent_at AS consentAt FROM subscribers ORDER BY id DESC LIMIT 200').all()})
         }
         if (path === '/api/admin/orders' && method === 'GET') { sweepReservations(); return send(res,200,pageOrders(url)) }
         if (path === '/api/admin/products' && method === 'POST') return send(res,201,{product:writeProduct(await body(req))})
@@ -234,6 +249,7 @@ export function createApp({ dbPath, seed = true, reservationTtlMs = 24*60*60*100
         if (adminOrderMatch && method === 'PATCH') {
           const input = await body(req)
           const status = valid.text(input.status,'وضعیت',1,30)
+          if (!checkoutOpen && status === 'paid') throw new AppError(409,'تأیید پرداخت در حالت پیش از فروش فعال نیست.')
           sweepReservations()
           const changed = store.transitionOrder(adminOrderMatch[1],status,user.id)
           invalidate()
@@ -252,11 +268,14 @@ export function createApp({ dbPath, seed = true, reservationTtlMs = 24*60*60*100
           const config = {...store.settings()}
           if ('storeName' in input) config.storeName = valid.text(input.storeName,'نام فروشگاه',2,80)
           if ('shippingFee' in input) config.shippingFee = valid.integer(input.shippingFee,'هزینه ارسال',0,10000000)
-          if ('freeShippingThreshold' in input) config.freeShippingThreshold = valid.integer(input.freeShippingThreshold,'مرز ارسال رایگان',1,1000000000)
+          if ('freeShippingThreshold' in input) config.freeShippingThreshold = input.freeShippingThreshold === null ? null : valid.integer(input.freeShippingThreshold,'مرز ارسال رایگان',1,1000000000)
           if ('contactEmail' in input) config.contactEmail = input.contactEmail === '' ? '' : valid.email(input.contactEmail)
-          if ('contactPhone' in input) config.contactPhone = input.contactPhone === '' ? '' : valid.phone(input.contactPhone)
-          if ('demo' in input) throw new AppError(400,'خروج از حالت نمونه فقط پس از بررسی کالا و راه‌اندازی انجام شود.')
-          store.setSettings(config); invalidate(); return send(res,200,{settings:config})
+          if ('contactPhone' in input) config.contactPhone = input.contactPhone === '' ? '' : valid.contactPhone(input.contactPhone)
+          for (const [key,label,max] of [['shippingMethod','روش ارسال',120],['shippingPolicy','شرایط ارسال',2000],['returnsPolicy','شرایط بازگشت',2000],['contactAddress','نشانی فروشگاه',500]]) {
+            if (key in input) config[key] = valid.text(input[key],label,0,max)
+          }
+          if (['demo','checkoutOpen','paymentMode'].some(key=>Object.hasOwn(input,key))) throw new AppError(400,'وضعیت فروش از این مسیر تغییر نمی‌کند.')
+          store.setSettings(config); invalidate(); return send(res,200,{settings:publicSettings(config)})
         }
       }
       throw new AppError(404,'مسیر پیدا نشد.')

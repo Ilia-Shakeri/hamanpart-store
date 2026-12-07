@@ -28,6 +28,11 @@ export function phone(value) {
   if (!/^09\d{9}$/.test(result)) throw new AppError(400,'شماره همراه ایران درست نیست.')
   return result
 }
+export function contactPhone(value) {
+  const result = digits(text(value,'شماره تماس',10,30)).replace(/[\s()-]/g,'').replace(/^(?:\+98|0098)/,'0')
+  if (!/^0[1-9]\d{9}$/.test(result)) throw new AppError(400,'شماره تماس ایران درست نیست.')
+  return result
+}
 export function items(value) {
   if (!Array.isArray(value) || !value.length || value.length > 50) throw new AppError(400,'سبد باید ۱ تا ۵۰ کالا داشته باشد.')
   const combined = new Map()

@@ -1,0 +1,24 @@
+[Unit]
+Description=Haman Part storefront and admin
+After=network.target
+
+[Service]
+Type=simple
+User=hamanpart
+Group=hamanpart
+WorkingDirectory=/opt/hamanpart/current
+EnvironmentFile=/etc/hamanpart/production.env
+ExecStart=/usr/bin/node /opt/hamanpart/current/server/index.mjs
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+UMask=0077
+StateDirectory=hamanpart
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

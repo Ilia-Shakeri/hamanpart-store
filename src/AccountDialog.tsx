@@ -3,6 +3,7 @@ import { api, json } from './api'
 import { Modal } from './Modal'
 import { Select } from './Select'
 import { ActionButton } from './ActionButton'
+import { BrandLogo } from './BrandLogo'
 import { LoadingCar } from './LoadingCar'
 import { Icon } from './ui'
 import { AccountOrderCard } from './AccountOrderCard'
@@ -25,9 +26,9 @@ function savedReceipts(): SavedReceipt[] {
 }
 type Mode='login'|'register'|'track'|'orders'
 type Busy='auth'|'track'|'more'|'logout'|null
-type Props={user:User|null;adminRequested:boolean;onClose:()=>void;onAuthenticated:(user:User)=>void;onLogout:()=>void|Promise<void>}
+type Props={user:User|null;adminRequested:boolean;canRegister?:boolean;onClose:()=>void;onAuthenticated:(user:User)=>void;onLogout:()=>void|Promise<void>}
 
-export function AccountDialog({user,adminRequested,onClose,onAuthenticated,onLogout}:Props) {
+export function AccountDialog({user,adminRequested,canRegister=true,onClose,onAuthenticated,onLogout}:Props) {
   const [mode,setMode]=useState<Mode>(user?'orders':'login')
   const [busy,setBusy]=useState<Busy>(null)
   const [error,setError]=useState('')
@@ -103,38 +104,38 @@ export function AccountDialog({user,adminRequested,onClose,onAuthenticated,onLog
   const logout=async()=>{if(locked)return;setBusy('logout');setError('');try{await onLogout()}catch(e){if(mounted.current)setError((e as Error).message)}finally{if(mounted.current)setBusy(null)}}
   const authMode=!user&&(mode==='login'||mode==='register')
   const title=user?'حساب کاربری':adminRequested?'ورود مدیر فروشگاه':'حساب و پیگیری سفارش'
-  return <Modal className="account-dialog" surfaceRef={panel} title={title} closeDisabled={locked} onClose={requestClose} footer={<div className="account-footer"><span><Icon name="shield" size={15}/> اطلاعات پیگیری را محرمانه نگه دارید.</span>{user?<ActionButton type="button" pending={busy==='logout'} pendingLabel="در حال خروج…" disabled={locked} onClick={logout}>خروج از حساب</ActionButton>:<button type="button" disabled={locked} onClick={requestClose}>بازگشت به فروشگاه<Icon name="arrow" size={16}/></button>}</div>}>
+  return <Modal className="account-dialog" surfaceRef={panel} title={title} closeDisabled={locked} onClose={requestClose} footer={<div className="account-footer"><span><Icon name="shield" size={15}/> اطلاعات پیگیری را محرمانه نگه دارید.</span>{user?<ActionButton type="button" pending={busy==='logout'} pendingLabel="در حال خروج…" disabled={locked} onClick={logout}><Icon name="logout" size={17}/>خروج از حساب</ActionButton>:<button type="button" disabled={locked} onClick={requestClose}>بازگشت به فروشگاه<Icon name="arrow" size={16}/></button>}</div>}>
     <div className="account-body">
       <div className="account-layout">
         <aside className="account-intro" aria-label={user?'مشخصات حساب':'راهنمای حساب'}>
-          <span className="account-mark"><Icon name={user?'user':'bag'} size={30}/></span>
-          <span className="account-eyebrow">اتوکالا · همراه سفارش‌های شما</span>
+          <BrandLogo light />
+          <span className="account-eyebrow">همراه سفارش‌های شما</span>
           <h3>{user?user.name:<>خریدت اینجاست،<br/>{' '}پیگیری‌اش هم همین‌جا.</>}</h3>
           {user?<bdi className="account-email">{user.email}</bdi>:<p>با حساب وارد شو؛ یا با شماره و کلید رسید، سفارشت را پیدا کن.</p>}
           <ul><li><Icon name="orders" size={18}/><span>جزئیات هر سفارش<small>کالاها، مبلغ و وضعیت ثبت‌شده</small></span></li><li><Icon name="shield" size={18}/><span>پیگیری با کلید اختصاصی<small>کلید روی رسید، فقط برای شما</small></span></li></ul>
-          <p className="account-demo">نسخه آزمایشی فروشگاه؛ پرداخت آنلاین هنوز فعال نیست.</p>
+          <p className="account-demo">وضعیت پرداخت پس از ثبت و بررسی سفارش مشخص می‌شود.</p>
         </aside>
         <div className="account-main">
-          <nav className="account-nav" aria-label="بخش‌های حساب">{(user?(['orders','track'] as const):(['login','register','track'] as const)).map(value=><button key={value} type="button" aria-pressed={mode===value} disabled={locked} onClick={()=>switchMode(value)}>{value==='orders'?'سفارش‌های من':value==='login'?'ورود':value==='register'?'ساخت حساب':'پیگیری سفارش'}</button>)}</nav>
+          <nav className="account-nav" aria-label="بخش‌های حساب">{(user?(['orders','track'] as const):canRegister?(['login','register','track'] as const):(['login','track'] as const)).map(value=><button key={value} type="button" aria-pressed={mode===value} disabled={locked} onClick={()=>switchMode(value)}><Icon name={value==='orders'?'orders':value==='track'?'search':value==='register'?'plus':'user'} size={16}/>{value==='orders'?'سفارش‌های من':value==='login'?'ورود':value==='register'?'ساخت حساب':'پیگیری سفارش'}</button>)}</nav>
           <div className="account-view" key={`${mode}-${user?.id??'guest'}`}>
             <header className="account-view-head"><span className="account-eyebrow">{authMode?'حساب شما':mode==='orders'?'خریدهای ثبت‌شده':'پیگیری با رسید'}</span><h3 tabIndex={-1}>{authMode?(mode==='login'?'خوش برگشتی.':'حسابت را بساز.'):mode==='orders'?'سفارش‌های حساب':'از سفارشت خبر بگیر.'}</h3><p>{authMode?(mode==='login'?'ایمیل و رمز حساب را وارد کن.':'نام، ایمیل و یک رمز با حداقل ۱۲ نویسه.'):mode==='orders'?'وضعیت هر سفارش و جزئیات کالاها را ببین.':user?'برای سفارش‌های همین حساب، شماره سفارش کافی است.':'شماره سفارش و کلید محرمانه را از روی رسید وارد کن.'}</p></header>
             {authMode&&<form id={formId} onSubmit={submit}>
               <div className="form-grid">{mode==='register'&&<label>نام کامل<input disabled={locked} required name="name" autoComplete="name" minLength={2} maxLength={120} placeholder="نام و نام خانوادگی"/></label>}
               <label>ایمیل<input disabled={locked} required name="email" type="email" maxLength={254} dir="ltr" autoComplete="username" placeholder="name@example.com"/></label>
-              <label htmlFor={`${formId}-password`}>رمز عبور</label><div className="account-password"><input id={`${formId}-password`} disabled={locked} required name="password" type={showPassword?'text':'password'} dir="ltr" minLength={12} maxLength={128} autoComplete={mode==='register'?'new-password':'current-password'} placeholder="حداقل ۱۲ نویسه"/><button type="button" disabled={locked} aria-controls={`${formId}-password`} aria-pressed={showPassword} aria-label={showPassword?'پنهان کردن رمز عبور':'نمایش رمز عبور'} onClick={()=>setShowPassword(value=>!value)}>{showPassword?'پنهان':'نمایش'}</button></div>
-              </div><div className="modal-actions"><ActionButton pending={busy==='auth'} disabled={closing} pendingLabel="در حال بررسی…">{mode==='login'?'ورود به حساب':'ساخت حساب'}</ActionButton></div>
+              <label htmlFor={`${formId}-password`}>رمز عبور</label><div className="account-password"><input id={`${formId}-password`} disabled={locked} required name="password" type={showPassword?'text':'password'} dir="ltr" minLength={12} maxLength={128} autoComplete={mode==='register'?'new-password':'current-password'} placeholder="حداقل ۱۲ نویسه"/><button type="button" disabled={locked} aria-controls={`${formId}-password`} aria-pressed={showPassword} aria-label={showPassword?'پنهان کردن رمز عبور':'نمایش رمز عبور'} onClick={()=>setShowPassword(value=>!value)}><Icon name={showPassword?'x':'eye'} size={16}/>{showPassword?'پنهان':'نمایش'}</button></div>
+              </div><div className="modal-actions"><ActionButton pending={busy==='auth'} disabled={closing} pendingLabel="در حال بررسی…"><Icon name={mode==='login'?'user':'plus'} size={17}/>{mode==='login'?'ورود به حساب':'ساخت حساب'}</ActionButton></div>
               {adminRequested&&<p className="muted-note">حساب مدیر با فرمان محلی ساخته می‌شود. حساب تازه، دسترسی مدیریت ندارد.</p>}
             </form>}
             {mode==='track'&&<>
               {saved.length>0&&<label className="account-saved">رسیدهای این دستگاه<Select label="رسیدهای این دستگاه" disabled={closing} value={savedReceipt} placeholder="انتخاب رسید ذخیره‌شده" options={saved.map(r=>({value:r.id,label:r.id}))} onValueChange={value=>{clearTracking();setSavedReceipt(value);const receipt=saved.find(r=>r.id===value);if(receipt){setId(receipt.id);setToken(receipt.token||'')}}}/><small>رسیدهای ذخیره‌شده در همین مرورگر؛ ممکن است متعلق به حساب دیگری باشند.</small></label>}
               <form onSubmit={track}><div className="form-grid"><label>شماره سفارش<input disabled={closing} required value={id} maxLength={80} onChange={e=>{clearTracking();setSavedReceipt('');setId(e.target.value)}} dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="AK-…"/></label><label>کلید پیگیری<input disabled={closing} required={!user} value={token} maxLength={256} onChange={e=>{clearTracking();setSavedReceipt('');setToken(e.target.value)}} dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder={user?'برای سفارش مهمان، کلید رسید':'کلید محرمانه روی رسید'}/></label></div>
-                <div className="modal-actions"><ActionButton pending={busy==='track'} disabled={closing} done={Boolean(tracked)&&!error} pendingLabel="در حال دریافت…" doneLabel="سفارش پیدا شد">نمایش سفارش</ActionButton>{busy==='track'&&<button type="button" className="account-cancel" onClick={clearTracking}>لغو دریافت</button>}</div>
+                <div className="modal-actions"><ActionButton pending={busy==='track'} disabled={closing} done={Boolean(tracked)&&!error} pendingLabel="در حال دریافت…" doneLabel="سفارش پیدا شد"><Icon name="search" size={17}/>نمایش سفارش</ActionButton>{busy==='track'&&<button type="button" className="account-cancel" onClick={clearTracking}>لغو دریافت</button>}</div>
               </form>
               {tracked?<div className="account-tracked"><AccountOrderCard ref={trackedTarget} order={tracked} expanded/></div>:!busy&&!error&&<div className="account-track-hint"><Icon name="search" size={24}/><p>رسیدت را آماده کن.<small>وضعیت سفارش پس از بررسی اینجا نمایش داده می‌شود.</small></p></div>}
             </>}
             {user&&mode==='orders'&&<section aria-label="سفارش‌های حساب" aria-busy={ordersLoading}>
               {ordersLoading?<LoadingCar label="در حال دریافت سفارش‌ها…"/>:ordersError?<div className="account-error" role="alert"><p>{ordersError}</p><button type="button" onClick={()=>setOrdersAttempt(value=>value+1)}>دریافت دوباره سفارش‌ها</button></div>:orders.length?<div className="account-orders">{orders.map(order=><AccountOrderCard key={order.id} order={order}/>)}</div>:<div className="account-empty"><span><Icon name="bag" size={32}/></span><h4>اولین انتخابت منتظرته.</h4><p>هنوز سفارشی با این حساب ثبت نشده است.</p><button type="button" onClick={requestClose}>دیدن کالاهای فروشگاه<Icon name="arrow" size={16}/></button></div>}
-              {hasMore&&<div className="modal-actions"><ActionButton onClick={moreOrders} pending={busy==='more'} disabled={closing} pendingLabel="در حال دریافت…">سفارش‌های بیشتر</ActionButton></div>}
+              {hasMore&&<div className="modal-actions"><ActionButton onClick={moreOrders} pending={busy==='more'} disabled={closing} pendingLabel="در حال دریافت…"><Icon name="plus" size={17}/>سفارش‌های بیشتر</ActionButton></div>}
             </section>}
           </div>
           {error&&<div ref={errorTarget} tabIndex={-1} className="account-error" role="alert">{error}</div>}

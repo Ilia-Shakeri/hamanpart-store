@@ -31,7 +31,7 @@
 .product-price-card { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px; padding: 20px 0; margin-top: 12px; border-block: 1px solid #e0e7d8; }
 .product-price-card > div { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
 .product-price-card > div > span { color: #6a795e; font-size: 10px; }
-.product-price-card del { color: #7a8371; font-size: 12px; font-variant-numeric: tabular-nums; }
+.product-price-card del { color: var(--glass-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .product-price-card strong { display: flex; align-items: baseline; gap: 8px; color: #244b2f; font-size: 29px; line-height: 1.5; font-weight: 850; }
 .product-price-card strong small { font-size: 11px; font-weight: 400; }
 .product-availability { display: inline-flex; align-items: center; gap: 5px; padding: 7px 10px; border-radius: 9px; background: #edf4e5; color: #486b37; font-size: 10px; }
@@ -48,7 +48,7 @@
 .product-fit-note { display: flex; align-items: flex-start; gap: 10px; padding: 14px; border: 1px solid #dce5ce; border-radius: 13px; color: #4b6e39; background: #f1f5e8; }
 .product-fit-note > svg { flex-shrink: 0; margin-top: 4px; }
 .product-fit-note h4 { color: #446236; font-size: 12px; font-weight: 700; line-height: 1.9; }
-.product-fit-note p { margin-top: 4px; font-size: 10px; line-height: 2; color: #657653; }
+.product-fit-note p { margin-top: 4px; font-size: 11px; line-height: 2; color: var(--glass-muted); }
 .product-spec-sections { margin-top: 20px; }
 .product-spec-sections details { border-bottom: 1px solid #e0e7d6; }
 .product-spec-sections summary { display: flex; align-items: center; gap: 10px; list-style: none; min-height: 54px; padding-block: 10px; cursor: pointer; color: #3c5a32; font-size: 12px; font-weight: 750; }
@@ -60,7 +60,7 @@
 .product-spec-sections dl { margin: 0 0 14px; padding: 0 14px; border-radius: 11px; background: #f4f7ef; font-size: 11px; }
 .product-spec-sections dl > div { display: grid; grid-template-columns: 90px minmax(0,1fr); gap: 12px; padding-block: 11px; border-bottom: 1px solid #e4e9dc; }
 .product-spec-sections dl > div:last-child { border-bottom: 0; }
-.product-spec-sections dt { color: #6b7a60; }
+.product-spec-sections dt { color: var(--glass-muted); }
 .product-spec-sections dd { margin: 0; color: #3c5734; overflow-wrap: anywhere; }
 .product-vehicles { padding-bottom: 16px; }
 .product-vehicles ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }

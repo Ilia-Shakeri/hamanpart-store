@@ -3,7 +3,20 @@ export type HostContext = {isAdminHost:boolean;publicOrigin:string}
 export type Product = { id: number; name: string; sku: string; brand: string; price: number; oldPrice?: number | null; category: string; label: string; visual: string; color: string; description: string; stock: number; vehicles: string[] }
 export type Category = { id: number; title: string; icon: string; count: number }
 export type Vehicle = { brand: string; model: string; years: number[] }
-export type Settings = { storeName: string; shippingFee: number; freeShippingThreshold: number; paymentMode: 'manual'; contactEmail?: string; contactPhone?: string; demo: boolean }
+export type Settings = {
+  storeName: string
+  shippingFee: number
+  freeShippingThreshold: number | null
+  paymentMode: 'manual'
+  shippingMethod?: string
+  shippingPolicy?: string
+  returnsPolicy?: string
+  contactEmail?: string
+  contactPhone?: string
+  contactAddress?: string
+  demo: boolean
+  checkoutOpen?: boolean
+}
 export type Catalog = { products: Product[]; categories: Category[]; vehicles: Vehicle[]; settings: Settings }
 export type CartItem = { productId: number; quantity: number }
 export type Customer = { name: string; email: string; phone: string; address: string; postalCode: string }

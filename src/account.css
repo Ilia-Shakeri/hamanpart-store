@@ -4,7 +4,7 @@
 .account-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 24px 28px; }
 .account-layout { display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); gap: 30px; align-items: stretch; }
 .account-intro { min-width: 0; position: sticky; top: 0; align-self: start; min-height: 480px; display: flex; flex-direction: column; align-items: flex-start; padding: 28px; border-radius: 20px; background: #214a34; color: #fff; }
-.account-mark { display: grid; place-items: center; width: 62px; height: 62px; margin-bottom: 28px; border: 1px solid #d8edb543; border-radius: 19px; background: #f1ffd511; color: #d6ed6b; }
+.account-intro > .brand-logo { margin-bottom: 14px; }
 .account-eyebrow { display: block; font-size: 10px; line-height: 1.9; color: #627257; }
 .account-intro > .account-eyebrow { color: #c4d4ad; font-size: 10px; }
 .account-intro h3 { margin-top: 12px; color: #f6faeb; font-size: 27px; font-weight: 800; line-height: 1.75; overflow-wrap: anywhere; }
@@ -70,11 +70,11 @@
 .account-order-status.status-pending_payment { background: #f3ebce; color: #735622; }
 .account-order-status.status-cancelled { background: #efe3d9; color: #845541; }
 .account-order-status.status-paid, .account-order-status.status-completed { background: #deedda; color: #2f673e; }
-.account-order-date { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; color: #68785b; font-size: 10px; line-height: 1.9; }
+.account-order-date { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; color: var(--glass-muted); font-size: 11px; line-height: 1.9; }
 .account-order details { margin-top: 14px; border-block: 1px solid #dfe6d6; }
 .account-order summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 46px; cursor: pointer; font-size: 11px; font-weight: 650; color: #405d35; }
 .account-order summary::-webkit-details-marker { display: none; }
-.account-order summary small { font-weight: 400; font-size: 10px; color: #66775a; }
+.account-order summary small { font-weight: 400; font-size: 11px; color: var(--glass-muted); }
 .account-order summary > svg { transform: rotate(-90deg); transition: transform 160ms var(--ease-out); }
 .account-order details[open] summary > svg { transform: rotate(90deg); }
 .account-order details[open] .account-order-lines { animation: account-reveal 180ms var(--ease-out); }
@@ -82,7 +82,7 @@
 .account-order-lines li { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid #e2e8da; }
 .account-order-lines li > div { min-width: 0; flex: 1 1 170px; }
 .account-order-lines h5 { font-size: 12px; line-height: 1.9; color: #344f32; font-weight: 650; overflow-wrap: anywhere; }
-.account-order-lines span { display: block; margin-top: 5px; font-size: 10px; color: #66775a; line-height: 1.9; }
+.account-order-lines span { display: block; margin-top: 5px; font-size: 11px; color: var(--glass-muted); line-height: 1.9; }
 .account-order-lines strong { color: #3a5631; font-size: 13px; }
 .account-order-lines strong small { font-size: 9px; font-weight: 400; }
 .account-order dl { display: grid; gap: 12px; margin: 16px 0 0; color: #617451; font-size: 11px; }
@@ -101,10 +101,9 @@
   .account-body { padding: 16px 20px 24px; scrollbar-gutter: auto; }
   .account-layout { grid-template-columns: minmax(0,1fr); gap: 20px; }
   .account-intro { position: relative; top: auto; min-height: 0; padding: 20px; border-radius: 17px; }
-  .account-mark { width: 42px; height: 42px; border-radius: 13px; position: absolute; left: 18px; top: 18px; margin: 0; }
-  .account-mark > svg { width: 23px; height: 23px; }
-  .account-intro > .account-eyebrow { padding-left: 40px; font-size: 9px; }
-  .account-intro h3 { margin-top: 8px; font-size: 21px; line-height: 1.7; padding-left: 28px; }
+  .account-intro > .brand-logo { --brand-logo-width: 112px; margin-bottom: 8px; }
+  .account-intro > .account-eyebrow { font-size: 9px; }
+  .account-intro h3 { margin-top: 8px; font-size: 21px; line-height: 1.7; }
   .account-intro h3 br { display: none; }
   .account-intro > p { font-size: 11px; margin-top: 6px; }
   .account-intro > p:not(.account-demo) { display: none; }

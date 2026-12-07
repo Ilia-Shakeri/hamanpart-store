@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { api, json, ApiError } from './api'
 import { Modal } from './Modal'
 import { LoadingCar } from './LoadingCar'
@@ -50,7 +50,7 @@ function OrderCard({ order }: {order: Order}) {
   return <article className="order-receipt"><p><strong>شماره سفارش</strong><b dir="ltr">{order.id}</b></p><p>وضعیت <strong>{statusLabels[order.status] || order.status}</strong></p><p>زمان ثبت <span>{new Date(order.createdAt).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})}</span></p>{order.items.map(item => <p key={item.productId}>{item.name} × {item.quantity.toLocaleString('fa-IR')}<span>{formatPrice(item.lineTotal)} تومان</span></p>)}<p>ارسال <span>{formatPrice(order.shipping)} تومان</span></p><p><strong>جمع سفارش</strong><strong>{formatPrice(order.total)} تومان</strong></p>{order.status === 'pending_payment' && order.expiresAt && <p>پایان مهلت رزرو <span>{new Date(order.expiresAt).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})}</span></p>}</article>
 }
 
-export function CheckoutDialog({items, user, onClose, onComplete, products = []}: {products?: Product[]; items: CartItem[]; user: User | null; onClose: () => void; onComplete: (items:CartItem[]) => void}) {
+export function CheckoutDialog({items, user, onClose, onComplete, products = [], demo = true, returnFocusRef}: {products?: Product[]; items: CartItem[]; user: User | null; onClose: () => void; onComplete: (items:CartItem[]) => void; demo?: boolean; returnFocusRef?: RefObject<HTMLElement|null>}) {
   const [resumed]=useState(()=>pendingSubmission||restoredSubmission())
   const submission=useRef<Submission|null>(resumed)
   const [uncertain,setUncertain]=useState(Boolean(resumed))
@@ -68,6 +68,7 @@ export function CheckoutDialog({items, user, onClose, onComplete, products = []}
   const formId = useId()
   const key = useRef(crypto.randomUUID())
   const completed = useRef(false)
+  const submitting = useRef(false)
   const [quoteAttempt, setQuoteAttempt] = useState(0)
   const [fieldErrors, setFieldErrors] = useState({phone:'',postalCode:''})
   const errorTarget = useRef<HTMLParagraphElement>(null)
@@ -76,10 +77,11 @@ export function CheckoutDialog({items, user, onClose, onComplete, products = []}
   useEffect(() => { if(submission.current){setQuote(submission.current.quote);return} let active = true; const controller=new AbortController(); setQuote(null); setError(''); api<Quote>('/quote', {method:'POST',body:json({items}),signal:controller.signal}).then(value => {if(active) setQuote(value)}).catch(e => {if(active) setError(e.message)}); return () => {active = false;controller.abort()} }, [items, quoteAttempt])
   const ownerMatches=!submission.current||submission.current.ownerId===(user?.id??null)
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); if (locked || (!quote&&!submission.current) || completed.current || !ownerMatches) return
+    event.preventDefault(); if (locked || submitting.current || (!quote&&!submission.current) || completed.current || !ownerMatches) return
     const errors=submission.current?{phone:'',postalCode:''}:{phone:phoneIssue(customer.phone),postalCode:postalIssue(customer.postalCode)}
     setFieldErrors(errors)
     if(errors.phone||errors.postalCode){document.getElementById(`${formId}-${errors.phone?'phone':'postal'}`)?.focus();return}
+    submitting.current=true
     const attempt=submission.current||{body:{items:items.map(item=>({...item})),customer:{...customer},note,idempotencyKey:key.current,expectedTotal:quote!.total},quote:quote!,ownerId:user?.id??null}
     const recovering=uncertain
     submission.current=attempt;setStorageLimited(!rememberSubmission(attempt))
@@ -95,21 +97,21 @@ export function CheckoutDialog({items, user, onClose, onComplete, products = []}
         submission.current=null;rememberSubmission(null);key.current=crypto.randomUUID();setUncertain(false)
         if(e.status===409)setQuote(null)
       }else setUncertain(true)
-    } finally { setBusy(false) }
+    } finally { submitting.current=false;setBusy(false) }
   }
   const field = (key: keyof Customer, value: string) => {setCustomer(current => ({...current,[key]:value}));if(key==='phone'||key==='postalCode')setFieldErrors(current=>({...current,[key]:current[key]?(key==='phone'?phoneIssue(value):postalIssue(value)):''}))}
-  return <Modal className="checkout-dialog checkout-premium" surfaceRef={surface} title={receipt ? 'رسید سفارش' : 'تکمیل سفارش'} closeDisabled={locked} onClose={requestClose} footer={<div className="checkout-footer">
+  return <Modal className="checkout-dialog checkout-premium" surfaceRef={surface} returnFocusRef={returnFocusRef} title={receipt ? 'رسید سفارش' : 'تکمیل سفارش'} closeDisabled={locked} onClose={requestClose} footer={<div className="checkout-footer">
     {!receipt && <div className="checkout-footer-total"><span>{quote?'جمع سفارش':'مبلغ سفارش'}<small>تومان</small></span><strong>{quote ? <CartNumber value={quote.total}/> : 'در حال بررسی…'}</strong></div>}
-    <div className="modal-actions">{receipt ? <button type="button" onClick={requestClose}>بستن رسید</button> : <><button type="button" disabled={locked} onClick={requestClose}>بازگشت</button><ActionButton form={formId} type="submit" pending={busy} disabled={closing||(!quote&&!submission.current)||!ownerMatches}>{uncertain?'دریافت نتیجه سفارش قبلی':'ثبت سفارش در انتظار پرداخت'}</ActionButton></>}</div>
-    {!receipt && <p className="checkout-footer-note"><Icon name="shield" size={13}/> ثبت آزمایشی؛ بدون دریافت وجه</p>}
+    <div className="modal-actions">{receipt ? <button type="button" onClick={requestClose}><Icon name="check" size={17}/>بستن رسید</button> : <><button type="button" disabled={locked} onClick={requestClose}><Icon name="arrow" size={17}/>بازگشت</button><ActionButton form={formId} type="submit" pending={busy} disabled={closing||(!quote&&!submission.current)||!ownerMatches}><Icon name={uncertain?'refresh':'orders'} size={17}/>{uncertain?'دریافت نتیجه سفارش قبلی':'ثبت سفارش در انتظار پرداخت'}</ActionButton></>}</div>
+    {!receipt && <p className="checkout-footer-note"><Icon name="shield" size={13}/>{demo?'ثبت آزمایشی؛ بدون دریافت وجه':'ثبت سفارش بدون دریافت وجه'}</p>}
   </div>}>
-    {receipt ? <div className="checkout-receipt"><div className="success-note" role="status" tabIndex={-1}><span className="success-symbol" aria-hidden="true"><Icon name="check"/></span>سفارش ثبت شد. پرداخت هنوز انجام نشده است.</div><OrderCard order={receipt.order} />{receipt.receiptToken && <div className="receipt-key"><strong>کلید محرمانه پیگیری</strong><code dir="ltr">{receipt.receiptToken}</code><p>شماره سفارش و کلید را نگه دارید. کلید را با دیگران به اشتراک نگذارید.</p><button type="button" onClick={() => {const data = new Blob([JSON.stringify(receipt,null,2)], {type:'application/json'}); const url=URL.createObjectURL(data); const a=document.createElement('a');a.href=url;a.download=`receipt-${receipt.order.id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}>دریافت رسید</button></div>}<p className="muted-note">درگاه پرداخت، روش ارسال و اطلاعات تماس هنوز تنظیم نشده‌اند. این نسخه برای بررسی مسیر سفارش است.</p></div> : <form id={formId} className="checkout-form" onSubmit={submit}>
+    {receipt ? <div className="checkout-receipt"><div className="success-note" role="status" tabIndex={-1}><span className="success-symbol" aria-hidden="true"><Icon name="check"/></span>سفارش ثبت شد. پرداخت هنوز انجام نشده است.</div><OrderCard order={receipt.order} />{receipt.receiptToken && <div className="receipt-key"><strong>کلید محرمانه پیگیری</strong><code dir="ltr">{receipt.receiptToken}</code><p>شماره سفارش و کلید را نگه دارید. کلید را با دیگران به اشتراک نگذارید.</p><button type="button" onClick={() => {const data = new Blob([JSON.stringify(receipt,null,2)], {type:'application/json'}); const url=URL.createObjectURL(data); const a=document.createElement('a');a.href=url;a.download=`receipt-${receipt.order.id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}}><Icon name="download" size={16}/>دریافت رسید</button></div>}<p className="muted-note">{demo?'این رسید برای سفارش آزمایشی است.':'وضعیت سفارش را با شماره و کلید رسید پیگیری کنید.'}</p></div> : <form id={formId} className="checkout-form" onSubmit={submit}>
       <ol className="checkout-steps" aria-label="مسیر سفارش"><li className="is-done"><span><Icon name="check" size={14}/></span>سبد خرید</li><li aria-current="step"><span>۲</span>مشخصات و ثبت</li><li><span>۳</span>رسید سفارش</li></ol>
-      <p className="demo-note">ثبت آزمایشی سفارش؛ وجهی دریافت نمی‌شود. قیمت و موجودی نمونه‌اند.</p>
+      {demo&&<p className="demo-note">ثبت آزمایشی سفارش؛ وجهی دریافت نمی‌شود. قیمت و موجودی نمونه‌اند.</p>}
       {uncertain&&<p className="demo-note" role="status">نتیجه درخواست قبلی روشن نیست. برای دریافت رسید، همان درخواست دوباره بررسی می‌شود. اطلاعات تا روشن شدن نتیجه تغییر نمی‌کنند.{storageLimited&&' ذخیره موقت مرورگر در دسترس نیست؛ تا دریافت نتیجه، صفحه را تازه یا تب را بسته نکنید.'}{!ownerMatches&&(submission.current?.ownerId===null?' برای دریافت نتیجه، از حساب خارج شوید.':' برای دریافت نتیجه، با همان حساب زمان ثبت وارد شوید.')}</p>}
       <div className="checkout-layout"><div className="checkout-details">
       <section className="checkout-section" aria-labelledby={`${formId}-recipient`}>
-      <div className="checkout-section-head"><span><Icon name="user"/></span><div><h3 id={`${formId}-recipient`}>اطلاعات گیرنده</h3><p>رسید و پیگیری سفارش با همین اطلاعات</p></div><b>۰۱</b></div>
+      <div className="checkout-section-head"><span><Icon name="user"/></span><div><h3 id={`${formId}-recipient`}>اطلاعات گیرنده</h3><p>رسید و پیگیری سفارش با همین اطلاعات</p></div></div>
       <div className="form-grid">
         <label>نام و نام خانوادگی<input disabled={locked||uncertain} autoComplete="name" required minLength={2} maxLength={120} value={customer.name} onChange={e=>field('name',e.target.value)} placeholder="نام کامل گیرنده سفارش" /></label>
         <label>موبایل گیرنده<input disabled={locked||uncertain} id={`${formId}-phone`} aria-label="موبایل گیرنده" type="tel" dir="ltr" autoComplete="tel" inputMode="tel" required maxLength={30} value={customer.phone} onChange={e=>field('phone',e.target.value)} onBlur={()=>setFieldErrors(current=>({...current,phone:phoneIssue(customer.phone)}))} aria-invalid={Boolean(fieldErrors.phone)||undefined} aria-describedby={fieldErrors.phone?`${formId}-phone-error`:undefined} placeholder="شماره موبایل با ۰۹" />{fieldErrors.phone&&<span className="form-error" id={`${formId}-phone-error`}>{fieldErrors.phone}</span>}</label>
@@ -117,7 +119,7 @@ export function CheckoutDialog({items, user, onClose, onComplete, products = []}
         <label>کد پستی<input disabled={locked||uncertain} id={`${formId}-postal`} aria-label="کد پستی" dir="ltr" autoComplete="postal-code" inputMode="numeric" required maxLength={10} minLength={10} value={customer.postalCode} onChange={e=>field('postalCode',e.target.value)} onBlur={()=>setFieldErrors(current=>({...current,postalCode:postalIssue(customer.postalCode)}))} aria-invalid={Boolean(fieldErrors.postalCode)||undefined} aria-describedby={fieldErrors.postalCode?`${formId}-postal-error`:undefined} placeholder="کد پستی ۱۰ رقمی" />{fieldErrors.postalCode&&<span className="form-error" id={`${formId}-postal-error`}>{fieldErrors.postalCode}</span>}</label>
       </div>
       </section><section className="checkout-section" aria-labelledby={`${formId}-address`}>
-      <div className="checkout-section-head"><span><Icon name="truck"/></span><div><h3 id={`${formId}-address`}>نشانی تحویل</h3><p>نشانی دقیق، برای هماهنگی بهتر</p></div><b>۰۲</b></div>
+      <div className="checkout-section-head"><span><Icon name="truck"/></span><div><h3 id={`${formId}-address`}>نشانی تحویل</h3></div></div>
       <label className="description-field">نشانی کامل<textarea disabled={locked||uncertain} autoComplete="street-address" required minLength={10} maxLength={1000} value={customer.address} onChange={e=>field('address',e.target.value)} placeholder="استان، شهر، خیابان، کوچه، پلاک و واحد" /></label>
       <button type="button" className="checkout-note-toggle" aria-expanded={noteOpen} aria-controls={`${formId}-note`} onClick={()=>setNoteOpen(value=>!value)}><Icon name={noteOpen?'minus':'plus'} size={17}/> افزودن یادداشت سفارش <small>اختیاری</small></button>
       <div id={`${formId}-note`} hidden={!noteOpen} className="checkout-note-panel"><label className="description-field">یادداشت سفارش، اختیاری<textarea disabled={locked||uncertain} maxLength={500} value={note} onChange={e=>setNote(e.target.value)} placeholder="زمان مناسب هماهنگی یا نکته لازم درباره تحویل" /></label>
@@ -127,14 +129,12 @@ export function CheckoutDialog({items, user, onClose, onComplete, products = []}
         {!quote&&!error&&<LoadingCar label="در حال دریافت مبلغ سفارش…"/>}
         {!quote&&error&&<p className="checkout-summary-wait">مبلغ سفارش هنوز تأیید نشده است.</p>}
         {quote&&<><ul className="checkout-products">{quote.items.map(item=>{const product=products.find(value=>value.id===item.productId);return <li key={item.productId}><div className="checkout-product-image" aria-hidden="true">{product?<ProductImage product={product}/>:<Icon name="box" size={25}/>}<b>{item.quantity.toLocaleString('fa-IR')}</b></div><div><h4>{item.name}</h4><span>{item.quantity.toLocaleString('fa-IR')} عدد · هر عدد {formatPrice(item.price)} تومان</span><strong>{formatPrice(item.lineTotal)} <small>تومان</small></strong></div></li>})}</ul>
-        <dl className="checkout-totals"><div><dt>جمع کالاها</dt><dd>{formatPrice(quote.subtotal)} <small>تومان</small></dd></div><div><dt>ارسال نمونه</dt><dd>{quote.shipping===0?'بدون هزینه':`${formatPrice(quote.shipping)} تومان`}</dd></div><div className="checkout-grand-total"><dt>جمع سفارش</dt><dd><CartNumber value={quote.total}/><small>تومان</small></dd></div></dl></>}
+        <dl className="checkout-totals"><div><dt>جمع کالاها</dt><dd>{formatPrice(quote.subtotal)} <small>تومان</small></dd></div><div><dt>{demo?'ارسال نمونه':'ارسال'}</dt><dd>{quote.shipping===0?'بدون هزینه':`${formatPrice(quote.shipping)} تومان`}</dd></div><div className="checkout-grand-total"><dt>جمع سفارش</dt><dd><CartNumber value={quote.total}/><small>تومان</small></dd></div></dl></>}
         <p className="checkout-summary-note"><Icon name="shield" size={16}/> مبلغ و موجودی هنگام ثبت دوباره بررسی می‌شوند.</p>
       </aside></div>
-      {error && <p ref={errorTarget} tabIndex={-1} className="form-error checkout-error" role="alert">{error}{!quote && <button type="button" onClick={()=>setQuoteAttempt(value=>value+1)}>دریافت دوباره مبلغ</button>}</p>}
-      <p className="muted-note checkout-policy">سفارش بی‌پرداخت پس از ۲۴ ساعت لغو و رزرو کالا آزاد می‌شود. درگاه پرداخت و روش ارسال در انتظار تنظیم‌اند.</p>
+      {error && <p ref={errorTarget} tabIndex={-1} className="form-error checkout-error" role="alert">{error}{!quote && <button type="button" onClick={()=>setQuoteAttempt(value=>value+1)}><Icon name="refresh" size={15}/>دریافت دوباره مبلغ</button>}</p>}
+      <p className="muted-note checkout-policy">سفارش بی‌پرداخت پس از ۲۴ ساعت لغو و رزرو کالا آزاد می‌شود.{demo&&' درگاه پرداخت و روش ارسال در انتظار تنظیم‌اند.'}</p>
 
     </form>}
   </Modal>
 }
-
-export { AccountDialog } from './AccountDialog'

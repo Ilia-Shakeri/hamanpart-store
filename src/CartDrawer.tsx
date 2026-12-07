@@ -14,6 +14,7 @@ export default function CartDrawer({open,items,products,settings,setCart,pending
   const list=useRef<HTMLDivElement>(null)
   const undoButton=useRef<HTMLButtonElement>(null)
   const restoreFocus=useRef<number|null>(null)
+  const browseAfterClose=useRef(false)
   const [removed,setRemoved]=useState<{item:CartItem;name:string;index:number}|null>(null)
   const [notice,setNotice]=useState('')
   const motion=useRef<Animation[]>([])
@@ -42,6 +43,11 @@ export default function CartDrawer({open,items,products,settings,setCart,pending
     return()=>{cancelled=true}
   },[open,present])
   useEffect(()=>{if(!present){for(const animation of motion.current)animation.cancel();motion.current=[];setRemoved(null);setNotice('')}},[present])
+  useEffect(()=>{
+    if(present||open||!browseAfterClose.current)return
+    browseAfterClose.current=false
+    onBrowse()
+  },[present,open,onBrowse])
   useEffect(()=>()=>{for(const animation of motion.current)animation.cancel()},[])
   useLayoutEffect(()=>{if(removed)undoButton.current?.focus({preventScroll:true})},[removed])
   useLayoutEffect(()=>{
@@ -52,9 +58,11 @@ export default function CartDrawer({open,items,products,settings,setCart,pending
   const count=items.reduce((sum,item)=>sum+item.quantity,0)
   const subtotal=items.reduce((sum,item)=>sum+(products.find(product=>product.id===item.productId)?.price||0)*item.quantity,0)
   const invalid=items.some(item=>{const product=products.find(product=>product.id===item.productId);return !product||item.quantity>product.stock})
-  const shipping=subtotal>=settings.freeShippingThreshold?0:settings.shippingFee
-  const remaining=Math.max(0,settings.freeShippingThreshold-subtotal)
-  const progress=settings.freeShippingThreshold>0?Math.min(1,subtotal/settings.freeShippingThreshold):1
+  const threshold=settings.freeShippingThreshold
+  const shipping=threshold!==null&&subtotal>=threshold?0:settings.shippingFee
+  const remaining=threshold===null?0:Math.max(0,threshold-subtotal)
+  const progress=threshold&&threshold>0?Math.min(1,subtotal/threshold):1
+  const shippingLabel=settings.demo?'ارسال نمونه':'ارسال'
   const remove=(item:CartItem)=>{
     captureRows()
     setRemoved({item:{...item},name:products.find(product=>product.id===item.productId)?.name||'کالای حذف‌شده',index:items.findIndex(entry=>entry.productId===item.productId)})
@@ -91,7 +99,7 @@ export default function CartDrawer({open,items,products,settings,setCart,pending
   return <Modal title="سبد خرید" drawer className="cart-sheet" surfaceRef={panel} onClose={onClose}>
     <div className="cart-intro"><span><Icon name="bag" size={17}/>انتخاب‌های شما</span><span className="cart-item-count"><CartNumber value={count}/> کالا</span></div>
     <div className="cart-body" ref={list} role="region" aria-label="کالاهای سبد" tabIndex={0}>
-      {!!items.length&&<div className="cart-delivery"><span className="cart-delivery-icon"><Icon name="truck" size={21}/></span><div><strong>{remaining?`${formatPrice(remaining)} تومان تا حذف هزینه ارسال نمونه`:'هزینه ارسال نمونه برای این سبد صفر است'}</strong><p>برآورد بر اساس تنظیمات فعلی؛ مبلغ نهایی در مرحله بعد.</p></div><div className="cart-progress" aria-hidden="true"><span style={{transform:`scaleX(${progress})`}}/></div></div>}
+      {!!items.length&&threshold!==null&&<div className="cart-delivery"><span className="cart-delivery-icon"><Icon name="truck" size={21}/></span><div><strong>{remaining?`${formatPrice(remaining)} تومان تا حذف هزینه ${shippingLabel}`:`هزینه ${shippingLabel} برای این سبد صفر است`}</strong><p>برآورد بر اساس تنظیمات فعلی؛ مبلغ نهایی در مرحله بعد.</p></div><div className="cart-progress" aria-hidden="true"><span style={{transform:`scaleX(${progress})`}}/></div></div>}
       {items.length?<div className="cart-lines">{items.map(item=>{
         const product=products.find(product=>product.id===item.productId)
         const issue=!product?'این کالا دیگر در کاتالوگ نیست.':item.quantity>product.stock?`موجودی فعلی: ${formatPrice(product.stock)} عدد؛ تعداد را اصلاح کنید.`:''
@@ -101,13 +109,13 @@ export default function CartDrawer({open,items,products,settings,setCart,pending
           <div className="cart-line-controls"><div className="cart-stepper" role="group" aria-label={`تعداد ${product?.name||'کالا'}`}><button type="button" aria-label={`کم کردن ${product?.name||'کالا'}`} onClick={()=>change(item,-1)}><Icon name="minus" size={16}/></button><span aria-live="polite" aria-atomic="true"><CartNumber value={item.quantity}/></span><button type="button" aria-label={`زیاد کردن ${product?.name||'کالا'}`} disabled={!product||item.quantity>=product.stock||item.quantity>=99} onClick={()=>change(item,1)}><Icon name="plus" size={16}/></button></div><button type="button" className="cart-remove" aria-label={`حذف ${product?.name||'کالا'}`} onClick={()=>remove(item)}><Icon name="x" size={14}/>حذف</button><strong className="cart-line-total"><CartNumber value={(product?.price||0)*item.quantity}/><small>تومان</small></strong></div>
           {issue&&<p className="cart-line-error" role="status"><Icon name="box" size={15}/>{issue}</p>}
         </article>
-      })}</div>:<div className="cart-empty-state"><span className="cart-empty-mark"><Icon name="bag" size={45}/><i><Icon name="plus" size={16}/></i></span><span className="cart-empty-kicker">جای انتخاب‌های خوب خالی است</span><h3>سبد خریدت منتظرته.</h3><p>قطعه مناسب خودروت را پیدا کن؛<br/>مشخصاتش را ببین و به سبد اضافه کن.</p><button type="button" onClick={onBrowse}>دیدن کالاهای فروشگاه<Icon name="arrow" size={18}/></button><span className="cart-empty-note"><Icon name="shield" size={16}/>قیمت و مشخصات، پیش از ثبت قابل بررسی‌اند.</span></div>}
+      })}</div>:<div className="cart-empty-state"><span className="cart-empty-mark"><Icon name="bag" size={45}/><i><Icon name="plus" size={16}/></i></span><span className="cart-empty-kicker">جای انتخاب‌های خوب خالی است</span><h3>سبد خریدت منتظرته.</h3><p>قطعه مناسب خودروت را پیدا کن؛<br/>مشخصاتش را ببین و به سبد اضافه کن.</p><button type="button" onClick={()=>{browseAfterClose.current=true;onClose()}}>دیدن کالاهای فروشگاه<Icon name="arrow" size={18}/></button><span className="cart-empty-note"><Icon name="shield" size={16}/>قیمت و مشخصات، پیش از ثبت قابل بررسی‌اند.</span></div>}
     </div>
     <div className="cart-bottom">
       {removed&&<div className="cart-undo"><p role="status">کالا از سبد حذف شد.<small>{removed.name}</small></p><button type="button" ref={undoButton} onClick={undo}>بازگرداندن<Icon name="refresh" size={15}/></button></div>}
       {notice&&<p className="cart-feedback" role="status">{notice}</p>}
       {pendingOrder&&<div className="cart-recovery"><p>نتیجه یک درخواست سفارش هنوز روشن نیست.</p><button type="button" onClick={onRecover}>دریافت نتیجه سفارش قبلی<Icon name="orders" size={17}/></button></div>}
-      {!!items.length&&!pendingOrder&&<><dl className="cart-estimate"><div><dt>جمع کالاها <small>({formatPrice(count)} عدد)</small></dt><dd><CartNumber value={subtotal}/> <small>تومان</small></dd></div><div><dt>برآورد ارسال نمونه</dt><dd>{shipping?<><CartNumber value={shipping}/> <small>تومان</small></>:<span className="cart-zero-shipping">بدون هزینه نمونه</span>}</dd></div></dl><div className="cart-payable"><span>جمع برآوردی<small>قیمت نهایی از سرور تأیید می‌شود</small></span><strong><CartNumber value={subtotal+shipping}/><small>تومان</small></strong></div>{invalid&&<p className="cart-blocked" role="alert">پیش از ادامه، کالاهای ناموجود یا تعدادشان را اصلاح کنید.</p>}{!pendingOrder&&<button type="button" className="cart-checkout" aria-label="تکمیل مشخصات و ثبت سفارش" disabled={invalid} onClick={onCheckout}><span>تکمیل مشخصات و ثبت سفارش<small>مرحله بعد: اطلاعات گیرنده</small></span><Icon name="arrow" size={21}/></button>}<p className="cart-safe-note"><Icon name="shield" size={14}/>{settings.demo?'نسخه آزمایشی؛ در این مرحله وجهی دریافت نمی‌شود.':'ثبت سفارش، پیش از پرداخت و بررسی نهایی مبلغ.'}</p></>}
+      {!!items.length&&!pendingOrder&&<><dl className="cart-estimate"><div><dt>جمع کالاها <small>({formatPrice(count)} عدد)</small></dt><dd><CartNumber value={subtotal}/> <small>تومان</small></dd></div><div><dt>برآورد {shippingLabel}</dt><dd>{shipping?<><CartNumber value={shipping}/> <small>تومان</small></>:<span className="cart-zero-shipping">بدون هزینه</span>}</dd></div></dl><div className="cart-payable"><span>جمع برآوردی<small>قیمت نهایی از سرور تأیید می‌شود</small></span><strong><CartNumber value={subtotal+shipping}/><small>تومان</small></strong></div>{invalid&&<p className="cart-blocked" role="alert">پیش از ادامه، کالاهای ناموجود یا تعدادشان را اصلاح کنید.</p>}{!pendingOrder&&<button type="button" className="cart-checkout" aria-label="تکمیل مشخصات و ثبت سفارش" disabled={invalid} onClick={onCheckout}><span>تکمیل مشخصات و ثبت سفارش<small aria-hidden="true">مرحله بعد: اطلاعات گیرنده</small></span><Icon name="arrow" size={21}/></button>}<p className="cart-safe-note"><Icon name="shield" size={14}/>{settings.demo?'نسخه آزمایشی؛ در این مرحله وجهی دریافت نمی‌شود.':'ثبت سفارش، پیش از پرداخت و بررسی نهایی مبلغ.'}</p></>}
     </div>
   </Modal>
 }

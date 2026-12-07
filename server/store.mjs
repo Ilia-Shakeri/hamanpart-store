@@ -4,13 +4,15 @@ import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { categories as seedCategories, products as seedProducts, vehicles } from './seed.mjs'
 
+const storeName = 'هامان پارت'
+
 export class AppError extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
 
 export function sha256(value) { return createHash('sha256').update(value).digest('hex') }
 
-export function createStore({ dbPath = process.env.DB_PATH || resolve('server/data/store.sqlite'), seed = true, reservationTtlMs = 24 * 60 * 60 * 1000 } = {}) {
+export function createStore({ dbPath = process.env.DB_PATH || resolve('server/data/store.sqlite'), seed = process.env.NODE_ENV !== 'production', reservationTtlMs = 24 * 60 * 60 * 1000 } = {}) {
   if (!Number.isSafeInteger(reservationTtlMs) || reservationTtlMs < 1 || reservationTtlMs > 30 * 24 * 60 * 60 * 1000) throw new Error('Reservation lifetime invalid.')
   if (dbPath !== ':memory:') mkdirSync(dirname(resolve(dbPath)), { recursive: true })
   const db = new DatabaseSync(dbPath)
@@ -60,7 +62,7 @@ export function createStore({ dbPath = process.env.DB_PATH || resolve('server/da
     if (!schemaVersion) {
       setMeta('schema_version', '2')
       setMeta('receipt_secret', randomBytes(32).toString('hex'))
-      setMeta('settings', JSON.stringify({ storeName: 'اتوکالا', shippingFee: 85000, freeShippingThreshold: 2000000, paymentMode: 'manual', demo: true }))
+      setMeta('settings', JSON.stringify({ storeName, shippingFee: seed ? 85000 : 0, freeShippingThreshold: seed ? 2000000 : null, paymentMode: 'manual', demo: seed }))
       if (seed) {
         for (const category of seedCategories) db.prepare('INSERT INTO categories(title,icon) VALUES (?,?)').run(category.title, category.icon)
         for (const p of seedProducts) {
@@ -73,6 +75,10 @@ export function createStore({ dbPath = process.env.DB_PATH || resolve('server/da
       if (!db.prepare('PRAGMA table_info(orders)').all().some((column) => column.name === 'expires_at')) db.exec('ALTER TABLE orders ADD COLUMN expires_at TEXT')
       for (const row of db.prepare('SELECT id,created_at FROM orders WHERE expires_at IS NULL').all()) db.prepare('UPDATE orders SET expires_at=? WHERE id=?').run(new Date(Date.parse(row.created_at)+reservationTtlMs).toISOString(),row.id)
       setMeta('schema_version','2')
+    }
+    if (schemaVersion) {
+      db.prepare(`UPDATE meta SET value=json_set(value, '$.storeName', ?)
+        WHERE key='settings' AND json_extract(value, '$.storeName')=?`).run(storeName, 'اتوکالا')
     }
   })
   db.exec('CREATE INDEX IF NOT EXISTS orders_expiry ON orders(status,expires_at)')
@@ -105,7 +111,7 @@ export function createStore({ dbPath = process.env.DB_PATH || resolve('server/da
     })
     const subtotal = items.reduce((sum, item) => sum + item.lineTotal, 0)
     const config = settings()
-    const shipping = subtotal >= config.freeShippingThreshold ? 0 : config.shippingFee
+    const shipping = config.freeShippingThreshold != null && subtotal >= config.freeShippingThreshold ? 0 : config.shippingFee
     return { items, subtotal, shipping, total: subtotal + shipping }
   }
   const createOrder = ({ items, customer, note, idempotencyKey, expectedTotal }, userId = null) => {

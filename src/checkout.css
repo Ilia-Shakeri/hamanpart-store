@@ -76,6 +76,7 @@
 .checkout-footer-total strong { font-size: 25px; font-weight: 850; font-variant-numeric: tabular-nums; }
 .checkout-premium .modal-actions { gap: 10px; min-width: 0; }
 .checkout-premium .modal-actions > button { min-height: 52px; height: auto; border-radius: 12px; font-size: 11px; padding-inline: 14px; }
+.checkout-footer .modal-actions > button:not(.action-button) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
 .checkout-premium .modal-actions > .action-button { min-width: 0; }
 .checkout-footer-note { grid-column: 2; display: flex; align-items: center; justify-content: center; gap: 6px; color: #637057; font-size: 9px; }
 .checkout-footer > .modal-actions:only-child { grid-column: 1/-1; }

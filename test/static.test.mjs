@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { createApp } from '../server/app.mjs'
+import { hashPassword } from '../server/auth.mjs'
+import { createStore } from '../server/store.mjs'
 
 const html = '<!doctype html><html lang="fa"><title>فروشگاه آزمون</title><div id="root">صفحه آزمون</div></html>'
 const javascript = `const message = 'static-cache-test';\n${'console.log(message);\n'.repeat(200)}`
@@ -121,10 +123,12 @@ test('production keeps security headers, secure cookies and the explicit write o
   const quote = { items: [{ productId: 1, quantity: 1 }] }
   assert.equal((await f.request('/api/quote', { method: 'POST', data: quote, headers: { ...host, Origin: 'http://localhost:8443' } })).status, 403)
   assert.equal((await f.request('/api/quote', { method: 'POST', data: quote, headers: { ...host, Origin: 'https://wrong.example.test' } })).status, 403)
-  assert.equal((await f.request('/api/quote', { method: 'POST', data: quote, headers: { ...host, Origin: allowed } })).status, 200)
-  const registered = await f.request('/api/auth/register', { method: 'POST', headers: { ...host, Origin: allowed }, data: { name: 'کاربر آزمون', email: 'secure@example.test', password: 'static-test-password-1234' } })
-  assert.equal(registered.status, 201)
-  const cookie = registered.headers['set-cookie'].join(';')
+  assert.equal((await f.request('/api/quote', { method: 'POST', data: quote, headers: { ...host, Origin: allowed } })).status, 503)
+  const account = { name: 'کاربر آزمون', email: 'secure@example.test', password: 'static-test-password-1234' }
+  f.app.store.db.prepare("INSERT INTO users(name,email,password_hash,role,created_at) VALUES (?,?,?,'customer',?)").run(account.name,account.email,await hashPassword(account.password),new Date().toISOString())
+  const login = await f.request('/api/auth/login', { method: 'POST', headers: { ...host, Origin: allowed }, data: account })
+  assert.equal(login.status, 200)
+  const cookie = login.headers['set-cookie'].join(';')
   assert.match(cookie, /HttpOnly/)
   assert.match(cookie, /SameSite=Lax/)
   assert.match(cookie, /; Secure/)
@@ -141,4 +145,14 @@ test('production readiness rejects a missing site build while liveness remains u
   assert.deepEqual(JSON.parse(missing.body.toString()),{ready:false,staticBuilt:false})
   await mkdir(join(f.distPath,'index.html'))
   assert.equal((await f.request('/health/ready',{headers})).status,503)
+})
+
+test('production refuses a demo database and leaves it available to local mode', async t => {
+  const f = await fixture(t)
+  const dbPath = join(f.temporary,'demo.sqlite')
+  const store = createStore({dbPath,seed:true})
+  store.close()
+  assert.throws(()=>createApp({dbPath,production:true,secureCookies:true,publicHost:'shop.example.test',adminHost:'admin.shop.example.test'}),/database without demo data/)
+  const reopened = createStore({dbPath})
+  try { assert.equal(reopened.catalog().products.length,12) } finally { reopened.close() }
 })

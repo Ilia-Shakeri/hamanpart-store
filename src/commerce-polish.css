@@ -83,6 +83,7 @@ html { scroll-padding-top: 156px; }
 @media(max-width:760px) {
   html { scroll-padding-top: 150px; }
   .storefront .nav-shell { grid-template-columns: minmax(0,1fr) auto; grid-template-areas: 'brand actions' 'search search'; gap: 12px; padding-block: 12px; }
+  .nav-shell > .logo { --brand-logo-width: 120px; }
   .nav-shell > .nav-links { position: absolute; top: calc(100% + 1px); right: -14px; left: -14px; grid-area: auto; display: none; margin: 0; padding: 14px 24px 20px; gap: 8px; border-radius: 0 0 18px 18px; }
   .nav-shell > .nav-links.open { display: flex; }
   .nav-shell > .nav-links button { width: 100%; text-align: right; min-height: 44px; }

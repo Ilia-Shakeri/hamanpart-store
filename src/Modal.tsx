@@ -7,7 +7,7 @@ let originalInert = false
 let originalOverflow = ''
 const modalStack: HTMLElement[] = []
 
-export function Modal({ title, onClose, children, drawer = false, className = '', footer, closeDisabled = false, surfaceRef }: {title: string; onClose: () => void; children: ReactNode; drawer?: boolean; className?: string; footer?: ReactNode; closeDisabled?: boolean; surfaceRef?: RefObject<HTMLDivElement|null>}) {
+export function Modal({ title, onClose, children, drawer = false, className = '', footer, closeDisabled = false, surfaceRef, returnFocusRef }: {title: string; onClose: () => void; children: ReactNode; drawer?: boolean; className?: string; footer?: ReactNode; closeDisabled?: boolean; surfaceRef?: RefObject<HTMLDivElement|null>; returnFocusRef?: RefObject<HTMLElement|null>}) {
   const panel = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   const backdropPress = useRef(false)
@@ -46,8 +46,9 @@ export function Modal({ title, onClose, children, drawer = false, className = ''
       if (top) top.inert = false
       if (--activeModals === 0) {document.body.style.overflow=originalOverflow;if(root)root.inert=originalInert}
       if (wasTop) {
-        if (previous?.isConnected && !previous.closest('[inert]')) previous.focus({preventScroll:true})
-        else top?.focus()
+        if (previous?.isConnected && previous !== document.body && !previous.closest('[inert]')) previous.focus({preventScroll:true})
+        else if (top) top.focus()
+        else returnFocusRef?.current?.focus({preventScroll:true})
       }
     }
   }, [])
