@@ -1,31 +1,43 @@
-:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); }
-.site-icon { flex-shrink: 0; vertical-align: middle; transition: transform 150ms var(--ease-out), color 150ms ease; }
+:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); }
+.site-icon { flex-shrink: 0; vertical-align: middle; }
+
 .car-loading { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--green); max-width: 100%; }
 .car-loading-scene { display: block; flex-shrink: 0; width: 120px; height: 44px; overflow: hidden; }
-.car-loading-label { font-size: 12px; line-height: 1.8; }
+.car-loading-label { font-size: var(--text-sm); line-height: 1.8; }
 .car-loading--inline { flex-direction: row; gap: 8px; color: inherit; vertical-align: middle; }
 .car-loading--inline .car-loading-scene { width: 52px; height: 22px; }
 .car-loading--inline .car-loading-label { font: inherit; }
-.car-loading--icon .car-loading-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.car-loading--icon .car-loading-scene { width: 38px; }
+.action-announcement { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .car-loading-body { animation: car-idle 1.2s var(--ease-in-out) infinite; }
 .car-loading-wheel { transform-box: fill-box; transform-origin: center; animation: car-wheel 1s linear infinite; }
 .car-loading-road { animation: car-road .8s linear infinite; opacity: .4; }
 @keyframes car-idle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1px); } }
 @keyframes car-wheel { to { transform: rotate(360deg); } }
 @keyframes car-road { to { transform: translateX(-20px); } }
-.heart.active .site-icon { fill: currentColor; }
-@media (hover: hover) and (pointer: fine) {
-  button:not(:disabled):hover > .site-icon { transform: translateY(-1px); }
-  .category-card:hover .category-symbol .site-icon { transform: translateY(-2px) rotate(-4deg); }
-  button:not(:disabled):hover > .icon-arrow { transform: translateX(-3px); }
-  button:not(:disabled):hover > .icon-search { transform: scale(1.06); }
+
+/* The hidden size layer reserves room for every label, so the button never changes width. */
+.action-button { position: relative; isolation: isolate; overflow: hidden; }
+.action-size { display: grid; visibility: hidden; pointer-events: none; min-width: 0; }
+.action-size > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.action-car-space { width: 52px; height: 22px; flex-shrink: 0; }
+.action-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; opacity: 0; transform: translateY(5px) scale(.98); pointer-events: none; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.action-button[data-state=idle] .action-idle, .action-button[data-state=pending] .action-pending, .action-button[data-state=done] .action-done { opacity: 1; transform: none; }
+.action-button .car-loading-label { font-size: inherit; }
+.action-button[data-state=pending] { cursor: wait; }
+
+.cart-number { display: inline-block; }
+
+/* Entrances. Keyboard use and reduced motion skip them; dialogs are animated by script. */
+.admin-sidebar-backdrop { transition: opacity 180ms var(--ease-out); }
+:is(.select-content, .toast, .admin-notice, .success-symbol, .account-view, .account-tracked, .account-order, .checkout-note-panel, .checkout-products, .checkout-totals, details[open] > :not(summary)) { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+@starting-style {
+  .admin-sidebar-backdrop { opacity: 0; }
+  .select-content { opacity: 0; transform: scale(.97); }
+  :is(.toast, .admin-notice, .success-symbol, .account-view, .account-tracked, .account-order, .checkout-note-panel, .checkout-products, .checkout-totals, details[open] > :not(summary)) { opacity: 0; transform: translateY(6px); }
 }
-button:not(:disabled):active > .site-icon { transform: scale(.94); }
+html[data-input=keyboard] :is(.product-modal *, .select-content, .toast, .admin-notice, .action-layer):not(.car-loading *) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  .site-icon { transition: color 150ms ease; }
-  .car-loading-body, .car-loading-wheel, .car-loading-road { animation: none; transform: none; }
-  .car-loading-scene { animation: none !important; }
-  button:not(:disabled):hover > .site-icon, button:not(:disabled):active > .site-icon, .category-card:hover .category-symbol .site-icon { transform: none; }
+  *, ::before, ::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .car-loading-body, .car-loading-wheel, .car-loading-road { animation: none; }
+  button:active { transform: none !important; }
 }
-@keyframes car-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .65; } }

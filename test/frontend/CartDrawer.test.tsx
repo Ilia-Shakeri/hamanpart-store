@@ -28,7 +28,7 @@ it('caps several plus taps in one render at current stock',()=>{
   const plus=screen.getByRole('button',{name:`زیاد کردن ${product.name}`}) as HTMLButtonElement
   act(()=>{plus.click();plus.click();plus.click()})
   expect(view.current()).toEqual([{productId:1,quantity:3}])
-  expect(plus.disabled).toBe(true)
+  expect(plus.getAttribute('aria-disabled')).toBe('true')
 })
 
 it('removes a single remaining unit and restores its place through undo',()=>{
@@ -40,7 +40,7 @@ it('removes a single remaining unit and restores its place through undo',()=>{
   expect(document.activeElement).toBe(undo)
   fireEvent.click(undo)
   expect(view.current()).toEqual(original)
-  expect(document.activeElement).toBe(screen.getByRole('button',{name:product.name,exact:true}))
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:product.name}))
   expect(screen.getByText(`${product.name} به سبد برگشت.`)).toBeTruthy()
 })
 
@@ -50,7 +50,7 @@ it('keeps undo within stock when availability drops after removal',()=>{
   view.rerender({products:[{...product,stock:1}]})
   fireEvent.click(screen.getByRole('button',{name:'بازگرداندن'}))
   expect(view.current()).toEqual([{productId:1,quantity:1}])
-  expect((screen.getByRole('button',{name:`زیاد کردن ${product.name}`}) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('button',{name:`زیاد کردن ${product.name}`}).getAttribute('aria-disabled')).toBe('true')
 })
 
 it.each([{products:[],name:'کالا'},{products:[{...product,stock:0}],name:product.name}])('blocks unavailable checkout while keeping removal usable: $name',({products,name})=>{
@@ -62,6 +62,39 @@ it.each([{products:[],name:'کالا'},{products:[{...product,stock:0}],name:pro
   expect(view.current()).toEqual([])
   expect(screen.getByRole('button',{name:'دیدن کالاهای فروشگاه'})).toBeTruthy()
   expect(screen.queryByRole('button',{name:/تکمیل مشخصات و ثبت سفارش/})).toBeNull()
+})
+
+it.each([[3,3],[150,99]])('keeps focus on the plus button at the limit and explains it (stock %s)',(stock,limit)=>{
+  const view=stateful([{productId:1,quantity:limit-1}],{products:[{...product,stock}]})
+  const plus=screen.getByRole('button',{name:`زیاد کردن ${product.name}`});plus.focus()
+  fireEvent.click(plus);expect(view.current()).toEqual([{productId:1,quantity:limit}]);expect(screen.queryByText(/موجود نیست|حداکثر/)).toBeNull()
+  fireEvent.click(plus);expect(view.current()).toEqual([{productId:1,quantity:limit}]);expect(document.activeElement).toBe(plus)
+  expect(screen.getByText(stock>99?'از هر کالا حداکثر ۹۹ عدد می‌توان سفارش داد.':'بیش از ۳ عدد موجود نیست.')).toBeTruthy()
+})
+it.each([[10,10],[150,99]])('lowers an over-stock line to what can be ordered in one press (stock %s)',(stock,expected)=>{
+  const view=stateful([{productId:1,quantity:stock===10?99:200}],{products:[{...product,stock:Math.min(stock,199)}]})
+  const checkout=()=>screen.getByRole('button',{name:'تکمیل مشخصات و ثبت سفارش'}) as HTMLButtonElement
+  expect(checkout().disabled).toBe(true);expect(screen.getByText(`موجودی فعلی: ${formatPrice(stock)} عدد`)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button',{name:`تنظیم روی ${formatPrice(expected)} عدد`}))
+  expect(view.current()).toEqual([{productId:1,quantity:expected}]);expect(checkout().disabled).toBe(false)
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:`کم کردن ${product.name}`}))
+})
+it('keeps a part code in a product name whole',()=>{
+  const name='روغن موتور 10W-40 چهار لیتری';stateful([{productId:1,quantity:1}],{products:[{...product,name}]})
+  expect(screen.getByRole('button',{name}).querySelector('.code')!.textContent).toBe('10W-40')
+  fireEvent.click(screen.getByRole('button',{name:`حذف ${name}`}));expect(document.querySelector('.cart-undo .code')!.textContent).toBe('10W-40')
+})
+it('shows no price and no photo for a product that no longer exists',()=>{
+  stateful([{productId:9,quantity:2}])
+  const row=screen.getByRole('article');expect(row.textContent).not.toContain('تومان');expect(row.querySelector('img,.product-visual,:disabled')).toBeNull();expect(screen.getByRole('heading',{name:'کالای حذف‌شده'})).toBeTruthy();expect(screen.getByRole('button',{name:'حذف کالا'})).toBeTruthy()
+})
+it('uses plain formal copy, names the sample data once and has no arrow icons',()=>{
+  const view=stateful([{productId:1,quantity:1}])
+  expect(screen.getByRole('dialog').textContent!.match(/نمونه‌اند|آزمایشی/g)).toHaveLength(1)
+  expect(document.querySelector('.cart-payable strong')!.textContent).toMatch(/ تومان$/)
+  fireEvent.click(screen.getByRole('button',{name:`حذف ${product.name}`}))
+  expect(view.current()).toEqual([]);expect(screen.getByRole('heading',{name:'سبد خرید خالی است.'})).toBeTruthy()
+  expect(document.querySelector('button:not([role=combobox]) :is([data-icon=arrow],[data-icon=chevron],[data-icon=refresh])')).toBeNull()
 })
 
 it('offers recovery for an empty basket without starting a new order',()=>{
@@ -76,13 +109,13 @@ it('recalculates the estimate from live delivery settings including a zero thres
   const view=stateful([{productId:1,quantity:2}])
   const total=()=>screen.getByText('جمع برآوردی').parentElement!.textContent
   expect(total()).toContain(formatPrice(285000))
-  expect(screen.getByText(`${formatPrice(100000)} تومان تا حذف هزینه ارسال نمونه`)).toBeTruthy()
+  expect(screen.getByText(`${formatPrice(100000)} تومان تا ارسال بدون هزینه`)).toBeTruthy()
   view.rerender({settings:{...settings,shippingFee:20000,freeShippingThreshold:400000}})
   expect(total()).toContain(formatPrice(220000))
-  expect(screen.getByText(`${formatPrice(200000)} تومان تا حذف هزینه ارسال نمونه`)).toBeTruthy()
+  expect(screen.getByText(`${formatPrice(200000)} تومان تا ارسال بدون هزینه`)).toBeTruthy()
   view.rerender({settings:{...settings,freeShippingThreshold:0}})
   expect(total()).toContain(formatPrice(200000))
-  expect(screen.getByText('هزینه ارسال نمونه برای این سبد صفر است')).toBeTruthy()
+  expect(screen.getByText('ارسال این سبد بدون هزینه است.')).toBeTruthy()
   expect(screen.getByText('بدون هزینه')).toBeTruthy()
   expect(document.body.textContent).not.toContain('NaN')
 })

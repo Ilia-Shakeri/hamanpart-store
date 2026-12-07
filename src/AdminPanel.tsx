@@ -1,30 +1,37 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { api, json, normalize } from './api'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { api, ApiError, json, normalize } from './api'
+import { CategoryForm, LaunchSettingsForm, ProductForm, type LaunchSettings, type ProductInput, type Result } from './admin-forms'
+import { dateLabel, OrderDialog } from './admin-order'
+import { holdHistory } from './dialog-history'
+import { fadeOut } from './dialog-motion'
+import { Mixed } from './Mixed'
 import { Modal } from './Modal'
 import { LoadingCar } from './LoadingCar'
-import { ActionButton } from './ActionButton'
 import { ProductImage } from './ProductImage'
 import { Select } from './Select'
 import { formatPrice, Icon, Logo, categoryIcon, type IconName } from './ui'
-import { statusLabels, type Order, type Overview, type Product, type User, type Category, type Catalog, type Settings } from './types'
+import { statusLabels, type Order, type Overview, type Product, type User, type Settings } from './types'
 import './admin.css'
 
-type Tab = 'داشبورد' | 'سفارش‌ها' | 'محصولات' | 'دسته‌بندی‌ها' | 'گزارش فروش' | 'راه‌اندازی فروشگاه'
-type ProductInput = Omit<Product, 'id'>
+type Tab = 'dashboard' | 'orders' | 'products' | 'categories' | 'reports' | 'settings'
 type OrderPage = { orders: Order[]; pagination: { total: number; limit: number; offset: number; hasMore: boolean } }
 type AdminOverview = Overview & OrderPage & { demo?: boolean; settings?: Settings; metrics: Overview['metrics'] & { subscribers: number }; reports: { byStatus: { status: string; count: number; total: number }[]; byDay: { date: string; count: number; total: number }[] } }
-type LaunchSettings = Pick<Settings,'shippingFee'|'freeShippingThreshold'|'shippingMethod'|'shippingPolicy'|'returnsPolicy'|'contactEmail'|'contactPhone'|'contactAddress'>
-const tabs: { title: Tab; icon: IconName }[] = [
-  { title: 'داشبورد', icon: 'dashboard' }, { title: 'سفارش‌ها', icon: 'orders' },
-  { title: 'محصولات', icon: 'box' }, { title: 'دسته‌بندی‌ها', icon: 'grid' },
-  { title: 'گزارش فروش', icon: 'chart' }, { title: 'راه‌اندازی فروشگاه', icon: 'store' },
+/** Where the answer to a write is shown: on the page, or inside the form that sent it. */
+type Place = 'page' | 'product' | 'category' | 'order' | 'settings'
+const tabs: { id: Tab; title: string; icon: IconName }[] = [
+  { id: 'dashboard', title: 'داشبورد', icon: 'dashboard' }, { id: 'orders', title: 'سفارش‌ها', icon: 'orders' },
+  { id: 'products', title: 'کالاها', icon: 'box' }, { id: 'categories', title: 'دسته‌بندی‌ها', icon: 'filter' },
+  { id: 'reports', title: 'گزارش فروش', icon: 'chart' }, { id: 'settings', title: 'راه‌اندازی فروشگاه', icon: 'store' },
 ]
-const nextStatus: Record<string, string> = { pending_payment: 'paid', paid: 'processing', processing: 'shipped', shipped: 'completed' }
-const actionLabels: Record<string, string> = { paid: 'تأیید دریافت وجه', processing: 'شروع آماده‌سازی', shipped: 'ثبت ارسال سفارش', completed: 'ثبت تحویل سفارش' }
+/** The section named by the address, or null when the hash belongs to something else. */
+const addressTab = () => window.location.hash.length < 2 ? 'dashboard' : tabs.find(({ id }) => `#${id}` === window.location.hash)?.id ?? null
 const paidStatuses = new Set(['paid', 'processing', 'shipped', 'completed'])
-const dateFormatter = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })
-const dayFormatter = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'full', timeZone: 'Asia/Tehran' })
-const dateLabel = (value: string) => dateFormatter.format(new Date(value))
+// The server counts the same limit as low stock.
+const lowStockLimit = 5
+const signedOut = 'نشست شما پایان یافت. دوباره وارد شوید.'
+// The fa-IR full date starts with the year and ends with the weekday, so the parts are put in order here.
+const todayParts = new Intl.DateTimeFormat('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Tehran' })
+const todayLabel = () => { const parts = todayParts.formatToParts(new Date()); return (['weekday', 'day', 'month', 'year'] as const).map(type => parts.find(part => part.type === type)?.value).join(' ') }
 const orderPageUrl = (offset: number, query: string, status: string) => `/admin/orders?${new URLSearchParams({ offset: String(offset), limit: '50', query, status })}`
 async function fetchOrderPage(offset: number, query: string, status: string): Promise<OrderPage> {
   const page = await api<OrderPage>(orderPageUrl(offset, query, status))
@@ -32,126 +39,36 @@ async function fetchOrderPage(offset: number, query: string, status: string): Pr
   return page
 }
 const reportDayLabel = (value: string) => new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeZone: 'Asia/Tehran' }).format(new Date(`${value}T12:00:00+03:30`))
+const toTop = () => window.scrollTo({ top: 0, behavior: 'instant' })
 
-function LaunchSettingsForm({ settings, busy, error, onSave }: { settings: Settings; busy:boolean; error:string; onSave:(value:LaunchSettings)=>void }) {
-  const submit = (event:FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (busy) return
-    const fields = new FormData(event.currentTarget)
-    const field = (key:string) => String(fields.get(key) ?? '').trim()
-    const threshold = field('freeShippingThreshold')
-    onSave({
-      shippingMethod:field('shippingMethod'), shippingFee:Number(field('shippingFee')),
-      freeShippingThreshold:threshold ? Number(threshold) : null,
-      shippingPolicy:field('shippingPolicy'), returnsPolicy:field('returnsPolicy'),
-      contactEmail:field('contactEmail'), contactPhone:field('contactPhone'), contactAddress:field('contactAddress'),
-    })
-  }
-  return <form className="admin-form admin-launch-form" onSubmit={submit}>
-    <p className="admin-hint">این متن‌ها در فروشگاه دیده می‌شوند. تعرفه ثابت به تومان است. برای حذف ارسال رایگان، آستانه را خالی بگذارید.</p>
-    <fieldset className="admin-form-fields" disabled={busy}>
-      <div className="form-grid">
-        <label>نام روش ارسال<input name="shippingMethod" maxLength={120} defaultValue={settings.shippingMethod}/></label>
-        <label>هزینه ثابت ارسال (تومان)<input name="shippingFee" type="number" min="0" max="10000000" step="1" required defaultValue={settings.shippingFee}/></label>
-        <label>آستانه ارسال رایگان (تومان)<input name="freeShippingThreshold" type="number" min="1" max="1000000000" step="1" defaultValue={settings.freeShippingThreshold??''}/></label>
-        <label>شماره تماس عمومی<input name="contactPhone" type="tel" dir="ltr" maxLength={30} defaultValue={settings.contactPhone}/></label>
-        <label>ایمیل پشتیبانی<input name="contactEmail" type="email" dir="ltr" maxLength={254} defaultValue={settings.contactEmail}/></label>
-        <label>نشانی عمومی فروشگاه<input name="contactAddress" maxLength={500} defaultValue={settings.contactAddress}/></label>
-      </div>
-      <label className="description-field">شرایط ارسال<textarea name="shippingPolicy" maxLength={2000} defaultValue={settings.shippingPolicy} placeholder="محدوده، زمان حدودی و استثناهای ارسال"/></label>
-      <label className="description-field">شرایط بازگشت<textarea name="returnsPolicy" maxLength={2000} defaultValue={settings.returnsPolicy}/></label>
-    </fieldset>
-    {error&&<p role="alert" className="admin-form-error">{error}</p>}
-    <div className="modal-actions"><ActionButton type="submit" pending={busy} pendingLabel="در حال ذخیره…">ذخیره مشخصات فروشگاه<Icon name="check" size={18}/></ActionButton></div>
-  </form>
-}
-
-function ProductForm({ product, categories, busy, error, onSave, onClose }: {
-  product: Product | null; categories: Category[]; busy: boolean; error: string;
-  onSave: (value: ProductInput) => void; onClose: () => void;
-}) {
-  const [vehicleModels, setVehicleModels] = useState<string[]>([])
-  useEffect(() => {
-    let current = true
-    void api<Catalog>('/catalog').then(catalog => { if (current) setVehicleModels(catalog.vehicles.map(vehicle => vehicle.model)) }).catch(() => {})
-    return () => { current = false }
-  }, [])
-  const [form, setForm] = useState({
-    name: product?.name || '', sku: product?.sku || '', brand: product?.brand || '',
-    price: product ? String(product.price) : '', oldPrice: product?.oldPrice ? String(product.oldPrice) : '',
-    stock: product ? String(product.stock) : '0', category: product?.category || categories[0]?.title || '',
-    label: product?.label || '', visual: product?.visual || 'oil', color: product?.color || 'amber',
-    description: product?.description || '', vehicles: product?.vehicles.join('، ') || '',
-  })
-  const field = (key: keyof typeof form, value: string) => setForm(current => ({ ...current, [key]: value }))
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (busy) return
-    onSave({ ...form, name: form.name.trim(), sku: form.sku.trim(), brand: form.brand.trim(),
-      description: form.description.trim(), label: form.label.trim(), price: Number(form.price),
-      oldPrice: form.oldPrice ? Number(form.oldPrice) : null, stock: Number(form.stock),
-      vehicles: [...new Set(form.vehicles.split(/[,،\n]/).map(value => value.trim()).filter(Boolean))],
-    })
-  }
-  return <form onSubmit={submit} className="admin-form">
-    <p className="admin-hint">مشخصات و کد فنی را از روی بسته‌بندی کالا وارد کنید. قیمت‌ها به تومان هستند.</p>
-    <fieldset className="admin-form-fields" disabled={busy}>
-    <div className="form-grid">
-      <label>نام کامل کالا<input required minLength={3} maxLength={180} value={form.name} onChange={e => field('name', e.target.value)} placeholder="فیلتر هوای سرکان مناسب پژو ۲۰۶ تیپ ۲" /></label>
-      <label>کد کالا (SKU)<input required minLength={2} maxLength={64} value={form.sku} onChange={e => field('sku', e.target.value)} placeholder="FLT-SRK-206-A" dir="ltr" /></label>
-      <label>برند<input required minLength={2} maxLength={80} value={form.brand} onChange={e => field('brand', e.target.value)} placeholder="سرکان" /></label>
-      <label>دسته‌بندی<Select label="دسته‌بندی کالا" required disabled={busy} value={form.category} onValueChange={value => field('category', value)} options={categories.map(category => ({value:category.title,label:category.title}))} /></label>
-      <label>قیمت فروش (تومان)<input required type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={form.price} onChange={e => field('price', e.target.value)} placeholder="245000" /></label>
-      <label>قیمت پیش از تخفیف (اختیاری)<input type="number" min={form.price || '1'} max="1000000000" step="1" inputMode="numeric" value={form.oldPrice} onChange={e => field('oldPrice', e.target.value)} placeholder="بدون تخفیف، خالی بماند" /></label>
-      <label>موجودی قابل فروش<input required type="number" min="0" max="1000000" step="1" inputMode="numeric" value={form.stock} onChange={e => field('stock', e.target.value)} /></label>
-      <label>برچسب کوتاه (اختیاری)<input maxLength={30} value={form.label} onChange={e => field('label', e.target.value)} placeholder="بسته ۴ عددی" /></label>
-      <label>تصویر نمایشی<Select label="نوع نمای جایگزین" value={form.visual} disabled={busy} onValueChange={value => field('visual', value)} options={[{value:'oil',label:'روغن موتور'},{value:'filter',label:'فیلتر'},{value:'brake',label:'لنت و ترمز'},{value:'coolant',label:'ضدیخ'},{value:'spark',label:'شمع'},{value:'wiper',label:'برف‌پاک‌کن'},{value:'spray',label:'پاک‌کننده'}]} /></label>
-      <label>رنگ زمینه<Select label="رنگ زمینه" value={form.color} disabled={busy} onValueChange={value => field('color', value)} options={[{value:'amber',label:'کهربایی'},{value:'cream',label:'کرم'},{value:'red',label:'خاکستری گرم'},{value:'blue',label:'آبی روشن'}]} /></label>
-    </div>
-    <label className="description-field">خودروهای سازگار<input maxLength={1000} value={form.vehicles} onChange={e => field('vehicles', e.target.value)} placeholder="پژو ۴۰۵، سمند EF7" /><small>نام مدل‌ها با ویرگول جدا شود؛ نام دقیق مدل در فیلتر فروشگاه به کار می‌رود.</small></label>
-    {vehicleModels.length > 0 && <div className="admin-vehicle-options" aria-label="افزودن مدل سازگار">{vehicleModels.map(model => { const selected = form.vehicles.split(/[,،\n]/).map(value => value.trim()).includes(model); return <button type="button" key={model} aria-pressed={selected} onClick={() => field('vehicles', [...new Set([...form.vehicles.split(/[,،\n]/).map(value => value.trim()).filter(value => value && value !== model), ...(!selected ? [model] : [])])].join('، '))}>{model}{selected && <Icon name="check" size={12} />}</button> })}</div>}
-    <label className="description-field">مشخصات و راهنمای تطبیق<textarea required minLength={10} maxLength={2000} value={form.description} onChange={e => field('description', e.target.value)} placeholder="نوع موتور، کد فنی، تعداد در بسته و نکته لازم پیش از نصب را بنویسید." /></label>
-    </fieldset>
-    {error && <p role="alert" className="admin-form-error">{error}</p>}
-    <div className="modal-actions"><button type="button" disabled={busy} onClick={onClose}><Icon name="x" size={16}/>انصراف</button><ActionButton type="submit" pending={busy} disabled={!categories.length} pendingLabel="در حال ذخیره…">ذخیره کالا<Icon name="check" size={18}/></ActionButton></div>
-  </form>
-}
-
-function CategoryForm({ busy, error, onSave, onClose }: {busy: boolean; error: string; onSave: (title: string, icon: string) => void; onClose: () => void}) {
-  const [title, setTitle] = useState('')
-  const [icon, setIcon] = useState('oil')
-  return <form className="admin-form" onSubmit={event => { event.preventDefault(); if (!busy) onSave(title.trim(), icon) }}>
-    <fieldset className="admin-form-fields" disabled={busy}>
-    <div className="form-grid"><label>نام دسته<input required minLength={2} maxLength={80} value={title} onChange={e => setTitle(e.target.value)} placeholder="قطعات جلوبندی" /></label>
-      <label>نماد دسته<Select label="نماد دسته" value={icon} disabled={busy} onValueChange={setIcon} options={[{value:'oil',label:'روغن و سیالات'},{value:'filter',label:'فیلتر'},{value:'brake',label:'ترمز'},{value:'spark',label:'برق'},{value:'wiper',label:'برف‌پاک‌کن'},{value:'spray',label:'نظافت'}]} /></label></div>
-    </fieldset>
-    {error && <p role="alert" className="admin-form-error">{error}</p>}
-    <div className="modal-actions"><button type="button" disabled={busy} onClick={onClose}><Icon name="x" size={16}/>انصراف</button><ActionButton type="submit" pending={busy}>ساخت دسته<Icon name="check" size={18}/></ActionButton></div>
-  </form>
+function SidebarBackdrop({ onClose }: { onClose: () => void }) {
+  const node = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { const surface = node.current!; return () => fadeOut(surface) }, [])
+  return <div ref={node} className="admin-sidebar-backdrop" aria-hidden="true" onClick={onClose} />
 }
 
 export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }: {onStore: () => void; user: User; onLogout: () => void; onCatalogChange: () => void}) {
-  const [active, setActive] = useState<Tab>('داشبورد')
+  const [active, setActive] = useState<Tab>(() => addressTab() ?? 'dashboard')
   const [overview, setOverview] = useState<AdminOverview | null>(null)
   const [orderPage, setOrderPage] = useState<OrderPage | null>(null)
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [ordersError, setOrdersError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [writeError, setWriteError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [expired, setExpired] = useState(false)
+  const [answer, setAnswer] = useState<(Result & { place: Place }) | null>(null)
   const [busy, setBusy] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width:760px)').matches)
-  const [productModal, setProductModal] = useState<{product: Product | null} | null>(null)
-  const [categoryModal, setCategoryModal] = useState(false)
+  const [productModal, setProductModal] = useState<{product: Product | null; note?: string} | null>(null)
+  const [categoryModal, setCategoryModal] = useState<{first: boolean} | null>(null)
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
-  const [paymentChecked, setPaymentChecked] = useState(false)
-  const [cancelChecked, setCancelChecked] = useState(false)
+  const [leaving, setLeaving] = useState<{go: () => void} | null>(null)
   const [orderFilter, setOrderFilter] = useState('all')
   const [orderSearch, setOrderSearch] = useState('')
   const [productSearch, setProductSearch] = useState('')
   const [productCategory, setProductCategory] = useState('all')
+  const [productStock, setProductStock] = useState('all')
   const [updated, setUpdated] = useState<Date | null>(null)
   const requestId = useRef(0)
   const orderRequestId = useRef(0)
@@ -160,7 +77,19 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
   const orderQuery = useRef({ query: '', status: 'all' })
   orderQuery.current = { query: orderSearch, status: orderFilter }
   const writeLock = useRef(false)
+  const dialogDirty = useRef(false)
+  const settingsDirty = useRef(false)
+  const shownTab = useRef(active)
   const sidebarPanel = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLElement>(null)
+  const ordersPanel = useRef<HTMLElement>(null)
+  const answerIn = (place: Place) => answer?.place === place ? answer : undefined
+
+  /** The message for a failed request. Once the session is over, customer details leave the screen at once. */
+  const explain = useCallback((cause: unknown, fallback: string) => {
+    if (cause instanceof ApiError && cause.status === 401) { setExpired(true); setError(signedOut); setSelectedOrder(null); return signedOut }
+    return cause instanceof Error ? cause.message : fallback
+  }, [])
 
   const refresh = useCallback(async () => {
     const id = ++requestId.current
@@ -170,37 +99,40 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
     setError('')
     try {
       const result = await api<AdminOverview>('/admin/overview?offset=0&limit=50')
-      if (id !== requestId.current) return
+      if (id !== requestId.current) return null
       setOverview(result)
+      setExpired(false)
       setUpdated(new Date())
-      if (pageId !== orderRequestId.current) return
+      if (pageId !== orderRequestId.current) return result
       const { query, status } = orderQuery.current
       const offset = orderOffset.current
       if (!offset && !query && status === 'all') {
         setOrderPage(result)
         setOrdersError('')
-        return
+        return result
       }
       requestedOffset.current = offset
       setOrdersLoading(true)
       setOrdersError('')
       try {
         const page = await fetchOrderPage(offset, query, status)
-        if (pageId !== orderRequestId.current) return
+        if (pageId !== orderRequestId.current) return result
         setOrderPage(page)
         orderOffset.current = page.pagination.offset
       } catch (cause) {
         if (pageId === orderRequestId.current) {
           setOrderPage(null)
-          setOrdersError(cause instanceof Error ? cause.message : 'صفحه سفارش‌ها دریافت نشد.')
+          setOrdersError(explain(cause, 'صفحه سفارش‌ها دریافت نشد.'))
         }
       } finally {
         if (pageId === orderRequestId.current) setOrdersLoading(false)
       }
+      return result
     } catch (cause) {
-      if (id === requestId.current) setError(cause instanceof Error ? cause.message : 'اطلاعات فروشگاه دریافت نشد.')
+      if (id === requestId.current) setError(explain(cause, 'اطلاعات فروشگاه دریافت نشد.'))
+      return null
     } finally { if (id === requestId.current) setLoading(false) }
-  }, [])
+  }, [explain])
 
   const loadOrders = useCallback(async (offset: number) => {
     const id = ++orderRequestId.current
@@ -212,9 +144,11 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
       if (id !== orderRequestId.current) return
       setOrderPage(result)
       orderOffset.current = result.pagination.offset
-    } catch (cause) { if (id === orderRequestId.current) setOrdersError(cause instanceof Error ? cause.message : 'صفحه سفارش‌ها دریافت نشد.') }
+    } catch (cause) { if (id === orderRequestId.current) setOrdersError(explain(cause, 'صفحه سفارش‌ها دریافت نشد.')) }
     finally { if (id === orderRequestId.current) setOrdersLoading(false) }
-  }, [])
+  }, [explain])
+  // The pressed button may be disabled on the new page, so focus and scroll start again at the list.
+  const turnPage = async (offset: number) => { await loadOrders(offset); if (shownTab.current === 'orders') { ordersPanel.current?.focus({ preventScroll: true }); toTop() } }
 
   useEffect(() => { void refresh(); return () => { requestId.current++; orderRequestId.current++ } }, [refresh])
   useEffect(() => {
@@ -225,7 +159,29 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
     return () => media.removeEventListener('change', resize)
   }, [])
   useEffect(() => {
-    if (active !== 'سفارش‌ها') { setOrdersLoading(false); return }
+    document.title = `${tabs.find(({ id }) => id === active)!.title} | مدیریت هامان پارت`
+    if (shownTab.current !== active) toTop()
+    shownTab.current = active
+  }, [active])
+  useEffect(() => {
+    const moved = () => {
+      const next = addressTab()
+      if (!next || next === active) return
+      const go = () => { setActive(next); setAnswer(null) }
+      if (!settingsDirty.current) return go()
+      window.history.pushState(null, '', `#${active}`)
+      if (!writeLock.current) setLeaving({ go: () => { window.history.pushState(null, '', `#${next}`); go() } })
+    }
+    window.addEventListener('popstate', moved)
+    return () => window.removeEventListener('popstate', moved)
+  }, [active])
+  useEffect(() => {
+    const unload = (event: BeforeUnloadEvent) => { if (dialogDirty.current || settingsDirty.current) event.preventDefault() }
+    window.addEventListener('beforeunload', unload)
+    return () => window.removeEventListener('beforeunload', unload)
+  }, [])
+  useEffect(() => {
+    if (active !== 'orders') { setOrdersLoading(false); return }
     setOrdersLoading(true)
     setOrderPage(null)
     setOrdersError('')
@@ -250,31 +206,33 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
     }
     document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('keydown', key); document.body.style.overflow = oldOverflow; previous?.focus() }
+    const releaseHistory = holdHistory(() => { setSidebarOpen(false); return true })
+    return () => { document.removeEventListener('keydown', key); releaseHistory(); document.body.style.overflow = oldOverflow; previous?.focus() }
   }, [sidebarOpen, compact])
 
-  const mutate = async (action: () => Promise<unknown>, message: string, after?: () => void, catalogChange = false) => {
+  /** Runs one write at a time. `recover` may correct the screen after a conflict and replace the server's message. */
+  const write = async (place: Place, action: () => Promise<void>, recover?: (cause: ApiError) => Promise<Partial<Result> | undefined>) => {
     if (writeLock.current) return
     writeLock.current = true
     setBusy(true)
-    setWriteError('')
-    setNotice('')
-    try {
-      await action()
-      setNotice(message)
-      after?.()
-      await refresh()
-      if (catalogChange) onCatalogChange()
-    } catch (cause) { setWriteError(cause instanceof Error ? cause.message : 'تغییر ذخیره نشد. دوباره تلاش کنید.') }
+    setAnswer(null)
+    setLeaving(null)
+    try { await action() }
+    catch (cause) {
+      const text = explain(cause, 'تغییر ذخیره نشد. دوباره تلاش کنید.')
+      const recovered = cause instanceof ApiError && cause.status === 409 ? await recover?.(cause).catch(() => undefined) : undefined
+      setAnswer({ place, ok: false, text, ...recovered })
+    }
     finally { setBusy(false); writeLock.current = false }
   }
+  const done = (place: Place, text: string) => setAnswer({ place, ok: true, text })
 
-  const orders = (active === 'سفارش‌ها' ? orderPage?.orders : overview?.orders) || []
+  const orders = (active === 'orders' ? orderPage?.orders : overview?.orders.slice(0, 8)) || []
   const products = overview?.products || []
   const categories = overview?.categories || []
   const pending = overview?.reports.byStatus.find(row => row.status === 'pending_payment')?.count || 0
-  const filteredOrders = orders
-  const filteredProducts = useMemo(() => products.filter(product => (productCategory === 'all' || product.category === productCategory) && normalize(`${product.name} ${product.sku} ${product.brand} ${product.category}`).includes(normalize(productSearch))), [products, productSearch, productCategory])
+  const ordersFiltered = active === 'orders' && (orderFilter !== 'all' || Boolean(orderSearch.trim()))
+  const filteredProducts = useMemo(() => products.filter(product => (productCategory === 'all' || product.category === productCategory) && (productStock === 'all' || product.stock <= (productStock === 'out' ? 0 : lowStockLimit)) && normalize(`${product.name} ${product.sku} ${product.brand} ${product.category}`).includes(normalize(productSearch))), [products, productSearch, productCategory, productStock])
   const report = useMemo(() => {
     const paid = (overview?.reports.byStatus || []).filter(row => paidStatuses.has(row.status))
     const count = paid.reduce((sum, row) => sum + row.count, 0)
@@ -282,93 +240,142 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
     return { count, revenue, average: count ? Math.round(revenue / count) : 0 }
   }, [overview])
 
-  const showOrder = (order: Order) => { setSelectedOrder(order); setPaymentChecked(false); setCancelChecked(false); setWriteError('') }
-  const openProduct = (product: Product | null = null) => { setProductModal({ product }); setWriteError('') }
-  const closeProduct = () => { if (!writeLock.current) { setProductModal(null); setWriteError('') } }
-  const closeCategory = () => { if (!writeLock.current) { setCategoryModal(false); setWriteError('') } }
-  const closeOrder = () => { if (!writeLock.current) { setSelectedOrder(null); setWriteError('') } }
-  const changeStatus = (order: Order, status: string) => void mutate(async () => { const result = await api<{order: Order}>(`/admin/orders/${encodeURIComponent(order.id)}`, { method: 'PATCH', body: json({ status }) }); setSelectedOrder(result.order) }, `وضعیت سفارش به «${statusLabels[status]}» تغییر کرد.`, () => { setPaymentChecked(false); setCancelChecked(false) }, status === 'cancelled')
+  // The settings being saved stay on screen, so that the answer is seen.
+  const guard = (go: () => void) => { if (!settingsDirty.current) go(); else if (!writeLock.current) setLeaving({ go }) }
+  const openTab = (next: Tab, prepare?: () => void) => {
+    setSidebarOpen(false)
+    if (next !== active) guard(() => {
+      prepare?.()
+      // The open phone menu holds an entry of its own, which would be left behind and swallow Forward.
+      window.history[window.history.state?.hamanDialogs ? 'replaceState' : 'pushState'](null, '', `#${next}`)
+      setActive(next)
+      setAnswer(null)
+    })
+  }
+  const showProducts = (category: string, stock: string) => openTab('products', () => { setProductSearch(''); setProductCategory(category); setProductStock(stock) })
+  const showOrders = (status: string) => openTab('orders', () => { setOrderSearch(''); setOrderFilter(status) })
+  const closeDialogs = () => { setProductModal(null); setCategoryModal(null); setSelectedOrder(null); setAnswer(null); setLeaving(null) }
+  const requestClose = () => { if (writeLock.current) return; if (dialogDirty.current) setLeaving({ go: closeDialogs }); else closeDialogs() }
+  const question = { asking: leaving, onKeep: () => setLeaving(null), onDiscard: () => { setLeaving(null); leaving?.go() } }
+  const showOrder = (order: Order) => { closeDialogs(); setSelectedOrder(order) }
+  const openCategory = (first = false) => { closeDialogs(); setCategoryModal({ first }) }
+  const openProduct = (product: Product | null = null) => { if (!categories.length) return openCategory(true); closeDialogs(); setProductModal({ product }) }
+
+  const changeStatus = (order: Order, status: string) => void write('order', async () => {
+    const result = await api<{order: Order}>(`/admin/orders/${encodeURIComponent(order.id)}`, { method: 'PATCH', body: json({ status }) })
+    setSelectedOrder(result.order)
+    await refresh()
+    done('order', `وضعیت سفارش به «${statusLabels[status]}» تغییر کرد.`)
+    if (status === 'cancelled') onCatalogChange()
+  }, async () => {
+    const { order: current } = await api<{order: Order}>(`/orders/${encodeURIComponent(order.id)}`)
+    setSelectedOrder(current)
+    await refresh()
+    return current.status === order.status ? undefined : { text: `تغییر ثبت نشد؛ وضعیت این سفارش اکنون «${statusLabels[current.status] || current.status}» است.` }
+  })
   const saveProduct = (value: ProductInput) => {
     const original = productModal?.product
-    const productId = original?.id
     const changes = original ? Object.fromEntries(Object.entries(value).filter(([key, next]) => JSON.stringify(next) !== JSON.stringify(original[key as keyof ProductInput] ?? null))) : value
-    if (original && !Object.keys(changes).length) { setProductModal(null); return }
+    if (original && !Object.keys(changes).length) return closeDialogs()
     const payload = original && 'stock' in changes ? { ...changes, expectedStock: original.stock } : changes
-    void mutate(() => api(`/admin/products${productId ? `/${productId}` : ''}`, {method: productId ? 'PATCH' : 'POST', body: json(payload)}), productId ? 'تغییرات کالا ذخیره شد.' : 'کالای تازه در فروشگاه ثبت شد.', () => setProductModal(null), true)
+    void write('product', async () => {
+      await api(`/admin/products${original ? `/${original.id}` : ''}`, { method: original ? 'PATCH' : 'POST', body: json(payload) })
+      setProductModal(null)
+      done('page', original ? 'تغییرات کالا ذخیره شد.' : 'کالای تازه در فروشگاه ثبت شد.')
+      await refresh()
+      onCatalogChange()
+    }, async cause => {
+      if (cause.code !== 'stale_product' || !original) return
+      const stock = (await refresh())?.products.find(product => product.id === original.id)?.stock
+      if (stock === undefined) return { text: 'موجودی این کالا تغییر کرده، اما مقدار تازه دریافت نشد. دوباره ذخیره کنید.' }
+      // Only the stock is renewed; the other fields must still be compared with what the admin started from.
+      setProductModal({ product: { ...original, stock } })
+      return { text: '', stock }
+    })
+  }
+  const saveCategory = (title: string, icon: string) => void write('category', async () => {
+    await api('/admin/categories', { method: 'POST', body: json({ title, icon }) })
+    const first = categoryModal?.first
+    if (!first) setCategoryModal(null)
+    done('page', 'دسته تازه ساخته شد.')
+    const fresh = await refresh()
+    if (first) { setCategoryModal(null); if (fresh?.categories.length) setProductModal({ product: null, note: `دسته «${title}» ساخته شد. اکنون کالا را وارد کنید.` }) }
+    onCatalogChange()
+  })
+  const saveSettings = (changes: Partial<LaunchSettings>) => {
+    if (!Object.keys(changes).length) return done('settings', 'تغییری برای ذخیره وجود ندارد.')
+    void write('settings', async () => {
+      const { settings } = await api<{settings?: Settings}>('/admin/settings', { method: 'PATCH', body: json(changes) })
+      if (settings) setOverview(current => current && { ...current, settings })
+      await refresh()
+      done('settings', 'مشخصات فروشگاه ذخیره شد.')
+      onCatalogChange()
+    })
   }
 
+  const closed = overview?.settings?.checkoutOpen === false
+  const page = orderPage?.pagination
   return <div className="admin" dir="rtl">
-    <a className="skip-link" href="#admin-content">رفتن به محتوای مدیریت</a>
-    {sidebarOpen && compact && <div className="admin-sidebar-backdrop" aria-hidden="true" onClick={() => setSidebarOpen(false)} />}
+    <a className="skip-link" href="#admin-content" onClick={event => { event.preventDefault(); content.current?.focus() }}>رفتن به محتوای مدیریت</a>
+    {sidebarOpen && compact && <SidebarBackdrop onClose={() => setSidebarOpen(false)} />}
     <div id="admin-navigation" ref={sidebarPanel} className={sidebarOpen ? 'admin-sidebar open' : 'admin-sidebar'} aria-label="فهرست مدیریت" role={sidebarOpen && compact ? 'dialog' : 'complementary'} aria-modal={sidebarOpen && compact ? true : undefined}>
       <div className="sidebar-logo"><Logo light /><button type="button" className="sidebar-close" aria-label="بستن فهرست مدیریت" onClick={() => setSidebarOpen(false)}><Icon name="x" /></button></div>
-      <div className="admin-profile"><span>{user.name.slice(0, 2)}</span><p><strong>{user.name}</strong><small dir="ltr">{user.email}</small></p></div>
-      <nav aria-label="مدیریت فروشگاه">{tabs.map(({title, icon}) => <button className={active === title ? 'active' : ''} aria-current={active === title ? 'page' : undefined} key={title} onClick={() => { setActive(title); setSidebarOpen(false); setWriteError('') }}><Icon name={icon} />{title}{title === 'سفارش‌ها' && pending > 0 && <b>{formatPrice(pending)}</b>}</button>)}</nav>
-      <div className="admin-sidebar-footer"><button className="go-store" onClick={onStore}><Icon name="store" /> مشاهده فروشگاه</button><button className="go-store" onClick={onLogout}><Icon name="logout" size={17}/>خروج از حساب</button></div>
+      <div className="admin-profile"><span aria-hidden="true">{user.name.slice(0, 2)}</span><p><strong>{user.name}</strong><small dir="ltr">{user.email}</small></p></div>
+      <nav aria-label="مدیریت فروشگاه">{tabs.map(({id, title, icon}) => <button className={active === id ? 'active' : ''} aria-current={active === id ? 'page' : undefined} key={id} onClick={() => openTab(id)}><Icon name={icon} />{title}{id === 'orders' && pending > 0 && <>{' '}<b>{formatPrice(pending)}</b></>}</button>)}</nav>
+      <div className="admin-sidebar-footer"><button className="go-store" onClick={() => { setSidebarOpen(false); guard(() => { settingsDirty.current = false; onStore() }) }}>مشاهده فروشگاه</button><button className="go-store" onClick={() => { setSidebarOpen(false); guard(onLogout) }}>خروج از حساب</button></div>
     </div>
-    <main className="admin-content" id="admin-content" tabIndex={-1} inert={sidebarOpen && compact}>
-      {overview?.demo&&<p className="admin-demo-banner"><Icon name="shield" size={15}/>محیط آزمایشی · سفارش‌ها و گزارش فروش نمونه‌اند.</p>}
-      {overview?.settings?.checkoutOpen===false&&<p className="admin-demo-banner"><Icon name="shield" size={15}/>پیش از فروش · ثبت سفارش و تأیید پرداخت بسته است.</p>}
+    <main className="admin-content" id="admin-content" ref={content} tabIndex={-1} inert={sidebarOpen && compact}>
+      {overview?.demo&&<p className="admin-demo-banner">فروشگاه آزمایشی است و کالاها، قیمت‌ها، موجودی و سفارش‌ها نمونه‌اند.</p>}
+      {closed&&<p className="admin-demo-banner">ثبت سفارش و تأیید پرداخت تا آغاز فروش بسته است.</p>}
       <header className="admin-header">
         <button className="admin-menu" aria-label="باز کردن فهرست مدیریت" aria-controls="admin-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}><Icon name="menu" /></button>
-        <div><span>{dayFormatter.format(new Date())}</span><h1>{active}</h1></div>
-        <div className="admin-header-actions"><button type="button" className="admin-refresh" title="دریافت تازه‌ترین اطلاعات" aria-label="دریافت تازه‌ترین اطلاعات" disabled={loading || ordersLoading || busy} onClick={() => void refresh()}>{loading||ordersLoading?<LoadingCar inline iconOnly label="دریافت اطلاعات…"/>:<Icon name="refresh"/>}</button><button className="new-product" disabled={!overview || busy} onClick={() => openProduct()}><Icon name="plus" /> افزودن کالا</button></div>
+        <div><span>{todayLabel()}</span><h1>{tabs.find(({ id }) => id === active)!.title}</h1></div>
+        <div className="admin-header-actions"><button type="button" className="admin-refresh" aria-disabled={loading || ordersLoading || busy} onClick={() => { if (!loading && !ordersLoading && !busy) void refresh() }}>به‌روزرسانی</button><button className="new-product" disabled={!overview || expired} onClick={() => openProduct()}><Icon name="plus" /> افزودن کالا</button></div>
       </header>
-      <div className="admin-update" aria-live="polite">{loading ? <LoadingCar inline label="در حال دریافت اطلاعات…"/> : updated ? `آخرین دریافت: ${dateFormatter.format(updated)}` : ''}</div>
-      {notice && <div className="admin-notice" role="status"><Icon name="check" size={18} />{notice}<button aria-label="بستن پیام" onClick={() => setNotice('')}><Icon name="x" size={16} /></button></div>}
-      {error && <div className="admin-error" role="alert"><p>{error}</p><button disabled={loading} onClick={() => void refresh()}><Icon name="refresh" size={16}/>تلاش دوباره</button></div>}
-      {writeError && !productModal && !categoryModal && !selectedOrder && active!=='راه‌اندازی فروشگاه' && <p role="alert" className="admin-form-error">{writeError}</p>}
+      <div className="admin-update" aria-live="polite">{loading ? <LoadingCar inline label="در حال دریافت اطلاعات…"/> : updated ? `آخرین به‌روزرسانی: ${dateLabel(updated)}` : ''}</div>
+      <div className="admin-page-answer" role="status">{answerIn('page') && <div className="admin-notice"><Icon name="check" size={18} />{answer!.text}<button aria-label="بستن پیام" onClick={() => setAnswer(null)}><Icon name="x" size={16} /></button></div>}</div>
+      {error && <div className="admin-error" role="alert"><p>{error}</p><button disabled={loading} onClick={() => void refresh()}>تلاش دوباره</button></div>}
       {!overview && loading && <div className="admin-loading"><LoadingCar label="دریافت کالاها و سفارش‌ها…"/></div>}
-      {overview && <>
-        {active === 'داشبورد' && <>
+      {overview && !expired && <>
+        {active === 'dashboard' && <>
           <section className="welcome-card" aria-labelledby="admin-overview-title">
-            <div><span><Icon name="dashboard" size={17}/>مرور فروشگاه</span><h2 id="admin-overview-title">وضعیت سفارش‌ها</h2><p>{pending ? `${formatPrice(pending)} سفارش در انتظار بررسی پرداخت است.` : 'سفارش در انتظار بررسی پرداخت ندارید.'}</p></div>
-            <button type="button" onClick={()=>{setOrderSearch('');setOrderFilter(pending?'pending_payment':'all');setActive('سفارش‌ها')}}><Icon name="orders" size={19}/>مدیریت سفارش‌ها<Icon name="arrow" size={16}/></button>
+            <h2 id="admin-overview-title">{pending ? `${formatPrice(pending)} سفارش در انتظار بررسی پرداخت` : 'سفارشی در انتظار بررسی پرداخت نیست'}</h2>
+            <button type="button" onClick={() => showOrders(pending ? 'pending_payment' : 'all')}>{pending ? 'بررسی سفارش‌ها' : 'دیدن سفارش‌ها'}</button>
           </section>
-          <section className="metric-grid" aria-label="آمار فروشگاه"><div><span className="metric-icon green"><Icon name="chart" /></span><p><small>فروش تأییدشده، کل دوره</small><strong>{formatPrice(overview.metrics.revenue)} <em>تومان</em></strong></p></div><div><span className="metric-icon yellow"><Icon name="orders" /></span><p><small>کل سفارش‌ها</small><strong>{formatPrice(overview.metrics.orders)} <em>سفارش</em></strong></p></div><div><span className="metric-icon blue"><Icon name="box" /></span><p><small>کالای کم‌موجودی</small><strong>{formatPrice(overview.metrics.lowStock)} <em>کالا</em></strong></p></div><div><span className="metric-icon purple"><Icon name="user" /></span><p><small>مشتریان ثبت‌شده</small><strong>{formatPrice(overview.metrics.customers)} <em>نفر</em></strong></p></div></section>
+          <section className="metric-grid" aria-label="آمار فروشگاه"><div><span className="metric-icon green"><Icon name="chart" /></span><p><small>فروش تأییدشده، کل دوره</small><strong>{formatPrice(overview.metrics.revenue)} <em>تومان</em></strong></p></div><div><span className="metric-icon yellow"><Icon name="orders" /></span><p><small>کل سفارش‌ها</small><strong>{formatPrice(overview.metrics.orders)} <em>سفارش</em></strong></p></div><button type="button" onClick={() => showProducts('all', 'low')}><span className="metric-icon blue"><Icon name="box" /></span><p><small>موجودی {formatPrice(lowStockLimit)} عدد یا کمتر</small><strong>{formatPrice(overview.metrics.lowStock)} <em>کالا</em></strong></p></button><div><span className="metric-icon purple"><Icon name="user" /></span><p><small>مشتریان ثبت‌شده</small><strong>{formatPrice(overview.metrics.customers)} <em>نفر</em></strong></p></div></section>
         </>}
 
-        {(active === 'داشبورد' || active === 'سفارش‌ها') && <section className="orders-panel">
-          <div className="panel-heading"><div><h2>{active === 'داشبورد' ? 'سفارش‌های اخیر' : 'مدیریت سفارش‌ها'}</h2><span>{formatPrice(active === 'داشبورد' ? overview.metrics.orders : orderPage?.pagination.total || 0)} سفارش؛ جزئیات هر سفارش را برای بررسی باز کنید.</span></div></div>
-          {active === 'سفارش‌ها' && <div className="admin-toolbar"><label>وضعیت سفارش<Select label="وضعیت سفارش" value={orderFilter} disabled={busy} onValueChange={setOrderFilter} options={[{value:'all',label:'همه وضعیت‌ها'},...Object.entries(statusLabels).map(([value,label])=>({value,label}))]} /></label><label className="admin-search">جست‌وجو در همه سفارش‌ها<input type="search" maxLength={120} disabled={busy} value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="کد سفارش، نام مشتری، ایمیل یا موبایل" /></label></div>}
-          {active === 'سفارش‌ها' && ordersError && <div className="admin-error" role="alert"><p>{ordersError}</p><button disabled={ordersLoading} onClick={() => void loadOrders(requestedOffset.current)}><Icon name="refresh" size={16}/>تلاش دوباره</button></div>}
-          {active === 'سفارش‌ها' && ordersLoading && <div className="admin-page-loading"><LoadingCar inline label="دریافت صفحه سفارش‌ها…"/></div>}
-          <div className="order-table"><div role="table" aria-label="سفارش‌های فروشگاه"><div className="table-row table-head" role="row"><span role="columnheader">شماره سفارش</span><span role="columnheader">مشتری</span><span role="columnheader">مبلغ (تومان)</span><span role="columnheader">زمان ثبت</span><span role="columnheader">وضعیت</span><span role="columnheader">جزئیات</span></div>
-            {(active === 'داشبورد' ? filteredOrders.slice(0, 8) : filteredOrders).map(order => <div className="table-row" key={order.id} role="row"><strong role="cell" data-label="شماره سفارش" className="admin-order-id" dir="ltr">{order.id}</strong><span role="cell" data-label="مشتری" className="customer"><i aria-hidden="true">{order.customer.name.charAt(0)}</i>{order.customer.name}</span><b role="cell" data-label="مبلغ (تومان)">{formatPrice(order.total)}</b><span role="cell" data-label="زمان ثبت">{dateLabel(order.createdAt)}</span><span role="cell" data-label="وضعیت"><i className={`status status-${order.status}`}>{statusLabels[order.status] || order.status}</i></span><span role="cell" data-label="جزئیات"><button className="confirm-btn" disabled={loading || ordersLoading || busy} onClick={() => showOrder(order) } aria-label={`جزئیات سفارش ${order.id}`}><Icon name="eye" size={17}/>جزئیات سفارش</button></span></div>)}</div></div>
-          {!filteredOrders.length && !ordersLoading && !ordersError && <p className="admin-empty">سفارشی با این مشخصات پیدا نشد.</p>}
-          {active === 'داشبورد' && overview.metrics.orders > 8 && <button className="admin-all-orders" onClick={() => setActive('سفارش‌ها')}>مشاهده همه سفارش‌ها <Icon name="arrow" size={16} /></button>}
-          {active === 'سفارش‌ها' && orderPage && <nav className="admin-pagination" aria-label="صفحه‌های سفارش"><span>{orderPage.pagination.total ? `${formatPrice(orderPage.pagination.offset + 1)} تا ${formatPrice(orderPage.pagination.offset + orderPage.orders.length)} از ${formatPrice(orderPage.pagination.total)} سفارش` : 'سفارشی پیدا نشد.'}</span><div><button disabled={loading || ordersLoading || busy || orderPage.pagination.offset === 0} onClick={() => void loadOrders(Math.max(0, orderPage.pagination.offset - orderPage.pagination.limit))}><Icon name="chevron" size={16}/>صفحه قبل</button><button disabled={loading || ordersLoading || busy || !orderPage.pagination.hasMore} onClick={() => void loadOrders(orderPage.pagination.offset + orderPage.pagination.limit)}>صفحه بعد<Icon name="chevron" size={16}/></button></div></nav>}
+        {(active === 'dashboard' || active === 'orders') && <section className="orders-panel" ref={ordersPanel} tabIndex={-1} aria-label={active === 'orders' ? 'فهرست سفارش‌ها' : 'سفارش‌های اخیر'}>
+          <div className="panel-heading"><div>{active === 'dashboard' && <h2>سفارش‌های اخیر</h2>}{(active === 'dashboard' || page) && <span>{formatPrice(active === 'dashboard' ? overview.metrics.orders : page!.total)} سفارش</span>}</div></div>
+          {active === 'orders' && <div className="admin-toolbar"><label>وضعیت سفارش<Select label="وضعیت سفارش" value={orderFilter} disabled={busy} onValueChange={setOrderFilter} options={[{value:'all',label:'همه وضعیت‌ها'},...Object.entries(statusLabels).map(([value,label])=>({value,label}))]} /></label><label className="admin-search">جست‌وجو در همه سفارش‌ها<input type="search" maxLength={120} disabled={busy} value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="شماره سفارش، نام مشتری، ایمیل یا موبایل" /></label></div>}
+          {active === 'orders' && ordersError && <div className="admin-error" role="alert"><p>{ordersError}</p><button disabled={ordersLoading} onClick={() => void loadOrders(requestedOffset.current)}>تلاش دوباره</button></div>}
+          {active === 'orders' && ordersLoading && <div className="admin-page-loading"><LoadingCar inline label="دریافت صفحه سفارش‌ها…"/></div>}
+          {orders.length > 0 && <div className="order-table"><div role="table" aria-label="سفارش‌های فروشگاه"><div className="table-row table-head" role="row"><span role="columnheader">شماره سفارش</span><span role="columnheader">مشتری</span><span role="columnheader">مبلغ (تومان)</span><span role="columnheader">زمان ثبت</span><span role="columnheader">وضعیت</span><span role="columnheader">جزئیات</span></div>
+            {orders.map(order => <div className="table-row" key={order.id} role="row"><strong role="cell" data-label="شماره سفارش" className="admin-order-id" dir="ltr">{order.id}</strong><span role="cell" data-label="مشتری" className="customer"><i aria-hidden="true">{order.customer.name.charAt(0)}</i>{order.customer.name}</span><b role="cell" data-label="مبلغ (تومان)">{formatPrice(order.total)}</b><span role="cell" data-label="زمان ثبت">{dateLabel(order.createdAt)}</span><span role="cell" data-label="وضعیت"><i className={`status status-${order.status}`}>{statusLabels[order.status] || order.status}</i></span><span role="cell" data-label="جزئیات"><button className="confirm-btn" onClick={() => showOrder(order)} aria-label={`جزئیات سفارش ${order.id}`}>جزئیات سفارش</button></span></div>)}</div></div>}
+          {!orders.length && !(active === 'orders' && (ordersLoading || ordersError)) && <p className="admin-empty">{ordersFiltered ? 'سفارشی با این مشخصات پیدا نشد.' : 'هنوز سفارشی ثبت نشده است.'}</p>}
+          {active === 'dashboard' && overview.metrics.orders > 8 && <button className="admin-all-orders" onClick={() => showOrders('all')}>مشاهده همه سفارش‌ها</button>}
+          {active === 'orders' && page && (page.hasMore || page.offset > 0) && <nav className="admin-pagination" aria-label="صفحه‌های سفارش"><span>{`${formatPrice(page.offset + 1)} تا ${formatPrice(page.offset + orders.length)} از ${formatPrice(page.total)} سفارش`}</span><div><button aria-label="صفحه قبلی" disabled={loading || ordersLoading || busy || page.offset === 0} onClick={() => void turnPage(Math.max(0, page.offset - page.limit))}>قبلی</button><button aria-label="صفحه بعدی" disabled={loading || ordersLoading || busy || !page.hasMore} onClick={() => void turnPage(page.offset + page.limit)}>بعدی</button></div></nav>}
         </section>}
 
-        {active === 'محصولات' && <section className="orders-panel products-admin"><div className="panel-heading"><div><h2>کالاهای فروشگاه</h2><span>{formatPrice(products.length)} کالا در پایگاه داده</span></div><button onClick={() => openProduct()}><Icon name="plus" size={18} /> کالای تازه</button></div><div className="admin-toolbar"><label className="admin-search">جست‌وجوی کالا<input type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="نام کالا، برند یا کد فنی" /></label><label>دسته کالا<Select label="فیلتر دسته کالا" value={productCategory} onValueChange={setProductCategory} options={[{value:'all',label:'همه دسته‌ها'},...categories.map(category => ({value:category.title,label:category.title}))]} /></label></div><div className="admin-product-grid">{filteredProducts.map(product => <div key={product.id}><div className={`admin-product-image bg-${product.color}`}><ProductImage product={product} /></div><p><small>{product.brand} · {product.category}</small><strong>{product.name}</strong><span>{formatPrice(product.price)} تومان · موجودی: {formatPrice(product.stock)}</span><span className="admin-sku" dir="ltr">{product.sku}</span></p><button aria-label={`ویرایش ${product.name}`} title="ویرایش کالا" onClick={() => openProduct(product)}><Icon name="edit" size={18} /></button></div>)}</div>{!filteredProducts.length && <p className="admin-empty">کالایی با این نام یا کد پیدا نشد.</p>}</section>}
+        {active === 'products' && <section className="orders-panel products-admin" aria-label="فهرست کالاها"><div className="panel-heading"><span>{formatPrice(filteredProducts.length)} کالا</span></div>
+          {products.length > 0 && <div className="admin-toolbar"><label className="admin-search">جست‌وجوی کالا<input type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="نام، برند یا کد کالا" /></label><label>دسته کالا<Select label="دسته کالا" value={productCategory} onValueChange={setProductCategory} options={[{value:'all',label:'همه دسته‌ها'},...categories.map(category => ({value:category.title,label:category.title}))]} /></label><label>موجودی<Select label="موجودی" value={productStock} onValueChange={setProductStock} options={[{value:'all',label:'همه کالاها'},{value:'low',label:`${formatPrice(lowStockLimit)} عدد یا کمتر`},{value:'out',label:'ناموجود'}]} /></label></div>}
+          <div className="admin-product-grid">{filteredProducts.map(product => <div key={product.id}><div className={`admin-product-image bg-${product.color}`}><ProductImage product={product} /></div><p><small>{product.brand} · {product.category}</small><strong><Mixed text={product.name} /></strong><span>{formatPrice(product.price)} تومان · {product.stock > 0 ? <>موجودی: {formatPrice(product.stock)}{product.stock <= lowStockLimit && <> <i className="status status-pending_payment">رو به اتمام</i></>}</> : <i className="status status-cancelled">ناموجود</i>}</span><bdi className="admin-sku" dir="ltr">{product.sku}</bdi></p><button aria-label={`ویرایش ${product.name}`} onClick={() => openProduct(product)}>ویرایش</button></div>)}</div>{!filteredProducts.length && <p className="admin-empty">{products.length ? 'کالایی با این مشخصات پیدا نشد.' : 'هنوز کالایی ندارید؛ نخستین کالا را اضافه کنید.'}</p>}</section>}
 
-        {active === 'دسته‌بندی‌ها' && <section className="orders-panel"><div className="panel-heading"><div><h2>دسته‌بندی کالاها</h2><span>شمار کالاهای هر دسته از اطلاعات فروشگاه محاسبه می‌شود.</span></div><button onClick={() => { setCategoryModal(true); setWriteError('') }}><Icon name="plus" size={18} /> دسته تازه</button></div><div className="admin-category-grid">{categories.map(category => <article key={category.id}><span className="category-symbol"><Icon name={categoryIcon(category.icon)} size={27} /></span><div><h3>{category.title}</h3><p>{formatPrice(category.count)} کالا</p></div><button onClick={() => { setProductSearch(''); setProductCategory(category.title); setActive('محصولات') }} aria-label={`مشاهده کالاهای ${category.title}`}><Icon name="box" size={16}/>مشاهده</button></article>)}</div>{!categories.length && <p className="admin-empty">نخستین دسته کالا را بسازید.</p>}</section>}
+        {active === 'categories' && <section className="orders-panel" aria-label="فهرست دسته‌ها"><div className="panel-heading"><span>{formatPrice(categories.length)} دسته</span><button onClick={() => openCategory()}><Icon name="plus" size={18} /> دسته تازه</button></div>{categories.length > 0 ? <div className="admin-category-grid">{categories.map(category => <article key={category.id}><span className="category-symbol"><Icon name={categoryIcon(category.icon)} size={27} /></span><div><h2>{category.title}</h2><p>{formatPrice(category.count)} کالا</p></div><button onClick={() => showProducts(category.title, 'all')} aria-label={`مشاهده کالاهای ${category.title}`}>مشاهده</button></article>)}</div> : <p className="admin-empty">نخستین دسته کالا را بسازید.</p>}</section>}
 
-        {active === 'گزارش فروش' && <section className="orders-panel">
-          <div className="panel-heading"><div><h2>گزارش فروش، کل دوره</h2><span>گزارش از همه سفارش‌های پایگاه داده محاسبه می‌شود و به صفحه سفارش‌ها محدود نیست.</span></div></div>
-          <div className="admin-report-summary"><div><span>مبلغ سفارش‌های پرداخت‌شده</span><strong>{formatPrice(report.revenue)} تومان</strong></div><div><span>سفارش پرداخت‌شده</span><strong>{formatPrice(report.count)} سفارش</strong></div><div><span>میانگین مبلغ سفارش پرداخت‌شده</span><strong>{formatPrice(report.average)} تومان</strong></div><div><span>کل سفارش‌های ثبت‌شده</span><strong>{formatPrice(overview.metrics.orders)} سفارش</strong></div></div>
+        {active === 'reports' && <section className="orders-panel" aria-label="گزارش فروش">
+          <div className="admin-report-summary"><div><span>فروش تأییدشده، کل دوره</span><strong>{formatPrice(report.revenue)} تومان</strong></div><div><span>سفارش پرداخت‌شده</span><strong>{formatPrice(report.count)} سفارش</strong></div><div><span>میانگین مبلغ سفارش پرداخت‌شده</span><strong>{formatPrice(report.average)} تومان</strong></div><div><span>کل سفارش‌ها</span><strong>{formatPrice(overview.metrics.orders)} سفارش</strong></div></div>
           <div className="admin-report-status">{Object.entries(statusLabels).map(([status, label]) => <div key={status}><span className={`status status-${status}`}>{label}</span><strong>{formatPrice(overview.reports.byStatus.find(row => row.status === status)?.count || 0)} سفارش</strong></div>)}</div>
-          <div className="admin-daily-report"><h3>فروش روزانه، ۳۰ روز اخیر</h3><p className="admin-hint">روزها بر اساس زمان تهران هستند. تعداد، همه سفارش‌های روز است؛ مبلغ فقط سفارش‌های پرداخت‌شده و مراحل پس از آن را دربرمی‌گیرد.</p>{overview.reports.byDay.length ? <table><thead><tr><th scope="col">روز ثبت</th><th scope="col">شمار سفارش</th><th scope="col">مبلغ پرداخت‌شده (تومان)</th></tr></thead><tbody>{[...overview.reports.byDay].reverse().map(row => <tr key={row.date}><th scope="row">{reportDayLabel(row.date)}</th><td>{formatPrice(row.count)}</td><td>{formatPrice(row.total)}</td></tr>)}</tbody></table> : <p className="admin-empty">در ۳۰ روز اخیر سفارشی ثبت نشده است.</p>}</div>
-          <p className="admin-hint admin-report-note">مبالغ شامل هزینه ارسال هستند؛ سود خالص نیستند. سفارش‌های پرداخت‌نشده و لغوشده در مبلغ فروش محاسبه نمی‌شوند. خبرنامه: {formatPrice(overview.metrics.subscribers)} شماره ثبت‌شده با رضایت کاربر.</p>
+          <div className="admin-daily-report"><h2>فروش روزانه، ۳۰ روز اخیر</h2><p className="admin-hint">مبلغ‌ها با هزینه ارسال و فقط برای سفارش‌های پرداخت‌شده حساب شده‌اند.</p>{overview.reports.byDay.length ? <table><thead><tr><th scope="col">روز ثبت</th><th scope="col">همه سفارش‌ها</th><th scope="col">مبلغ پرداخت‌شده (تومان)</th></tr></thead><tbody>{[...overview.reports.byDay].reverse().map(row => <tr key={row.date}><th scope="row">{reportDayLabel(row.date)}</th><td>{formatPrice(row.count)}</td><td>{formatPrice(row.total)}</td></tr>)}</tbody></table> : <p className="admin-empty">در ۳۰ روز اخیر سفارشی ثبت نشده است.</p>}</div>
+          <p className="admin-hint admin-report-note">مشترکان خبرنامه: {formatPrice(overview.metrics.subscribers)} نفر</p>
         </section>}
 
-        {active === 'راه‌اندازی فروشگاه' && <section className="orders-panel"><div className="panel-heading"><div><h2>وضعیت راه‌اندازی</h2><span>تنظیمات تجاری پس از مشخص شدن اطلاعات فروشگاه تکمیل می‌شوند.</span></div></div><div className="admin-setup"><article><Icon name="shield" /><div><h3>درگاه پرداخت</h3><p>{overview.settings?.checkoutOpen===false?'فروش و تأیید پرداخت تا پس از اتصال و آزمون درگاه بسته است.':'در نسخه آزمایشی، ثبت دستی وضعیت پرداخت برای بررسی مسیر آماده است.'}</p></div></article><article><Icon name="truck" /><div><h3>روش ارسال و تعرفه</h3><p>{overview.settings?.shippingMethod||'روش ارسال هنوز ثبت نشده است.'}</p></div></article><article><Icon name="user" /><div><h3>راه‌های تماس</h3><p>اطلاعات منتشرشده در بخش تماس فروشگاه را در همین صفحه وارد کنید.</p></div></article></div>{overview.settings&&<LaunchSettingsForm settings={overview.settings} busy={busy} error={writeError} onSave={value=>void mutate(()=>api('/admin/settings',{method:'PATCH',body:json(value)}),'مشخصات فروشگاه ذخیره شد.',undefined,true)}/>}</section>}
+        {active === 'settings' && <section className="orders-panel" aria-label="مشخصات فروشگاه"><div className="admin-setup"><h2>درگاه پرداخت</h2><p>{closed?'درگاه هنوز متصل نیست؛ پس از اتصال و آزمون آن، فروش باز می‌شود.':'درگاه متصل نیست؛ دریافت وجه هر سفارش را در جزئیات آن تأیید کنید.'}</p></div>{overview.settings&&<LaunchSettingsForm settings={overview.settings} busy={busy} result={answerIn('settings')} dirty={settingsDirty} {...question} asking={productModal||categoryModal?null:leaving} onSave={saveSettings}/>}</section>}
       </>}
     </main>
 
-    {productModal && <Modal closeDisabled={busy} title={productModal.product ? 'ویرایش کالا' : 'افزودن کالای تازه'} onClose={closeProduct}><ProductForm product={productModal.product} categories={categories} busy={busy} error={writeError} onSave={saveProduct} onClose={closeProduct} /></Modal>}
-    {categoryModal && <Modal closeDisabled={busy} title="ساخت دسته کالا" onClose={closeCategory}><CategoryForm busy={busy} error={writeError} onClose={closeCategory} onSave={(title, icon) => void mutate(() => api('/admin/categories', {method: 'POST', body: json({title, icon})}), 'دسته تازه ساخته شد.', () => setCategoryModal(false), true)} /></Modal>}
-    {selectedOrder && <Modal closeDisabled={busy} title="جزئیات سفارش" onClose={closeOrder}>
-      <div className="admin-order-detail"><div className="admin-order-heading"><strong dir="ltr">{selectedOrder.id}</strong><span className={`status status-${selectedOrder.status}`}>{statusLabels[selectedOrder.status]}</span></div><p className="admin-hint">ثبت‌شده در {dateLabel(selectedOrder.createdAt)}</p>
-        <dl className="admin-customer"><div><dt>نام مشتری</dt><dd>{selectedOrder.customer.name}</dd></div><div><dt>شماره موبایل</dt><dd dir="ltr">{selectedOrder.customer.phone}</dd></div><div><dt>ایمیل</dt><dd dir="ltr">{selectedOrder.customer.email || 'ثبت نشده'}</dd></div><div><dt>کد پستی</dt><dd dir="ltr">{selectedOrder.customer.postalCode}</dd></div><div className="admin-address"><dt>نشانی تحویل</dt><dd>{selectedOrder.customer.address}</dd></div></dl>
-        <ul className="admin-order-items">{selectedOrder.items.map(item => <li key={item.productId}><div><strong>{item.name}</strong><span>{formatPrice(item.quantity)} عدد × {formatPrice(item.price)} تومان</span></div><b>{formatPrice(item.lineTotal)} تومان</b></li>)}</ul>
-        <dl className="admin-order-totals"><div><dt>جمع کالاها</dt><dd>{formatPrice(selectedOrder.subtotal)} تومان</dd></div><div><dt>هزینه ارسال ثبت‌شده</dt><dd>{formatPrice(selectedOrder.shipping)} تومان</dd></div><div><dt>مبلغ سفارش</dt><dd><strong>{formatPrice(selectedOrder.total)} تومان</strong></dd></div></dl>
-        {selectedOrder.status === 'pending_payment' && selectedOrder.expiresAt && <p className="admin-hint">پایان رزرو موجودی: {dateLabel(selectedOrder.expiresAt)}</p>}
-        {selectedOrder.status === 'pending_payment' && overview?.settings?.checkoutOpen!==false && !cancelChecked && <label className="admin-payment-check"><input type="checkbox" checked={paymentChecked} onChange={e => setPaymentChecked(e.target.checked)} disabled={busy} /><span>دریافت وجه این سفارش را بررسی کرده‌ام. این تأیید دستی است و تراکنش درگاه ایجاد نمی‌کند.</span></label>}
-        {cancelChecked && <p role="alert" className="admin-form-error">این سفارش لغو و موجودی آن آزاد می‌شود. بازگرداندن سفارش لغوشده ممکن نیست. لغو شود؟</p>}
-        {writeError && <p className="admin-form-error" role="alert">{writeError}</p>}
-        <div className="modal-actions admin-order-actions">{cancelChecked ? <><button type="button" disabled={busy} onClick={() => setCancelChecked(false)}>نگه‌داشتن سفارش</button><ActionButton type="button" className="admin-cancel" pending={busy} onClick={() => changeStatus(selectedOrder, 'cancelled')}>تأیید لغو سفارش</ActionButton></> : <>{selectedOrder.status === 'pending_payment' && <button type="button" className="admin-cancel" disabled={busy} onClick={() => setCancelChecked(true)}><Icon name="x" size={16}/>لغو سفارش و بازگرداندن موجودی</button>}{nextStatus[selectedOrder.status] && (selectedOrder.status!=='pending_payment'||overview?.settings?.checkoutOpen!==false) && <ActionButton type="button" pending={busy} disabled={selectedOrder.status === 'pending_payment' && !paymentChecked} onClick={() => changeStatus(selectedOrder, nextStatus[selectedOrder.status])}>{actionLabels[nextStatus[selectedOrder.status]]}<Icon name="check" size={18}/></ActionButton>}</>}</div>
-      </div>
-    </Modal>}
+    {productModal && <Modal closeDisabled={busy} title={productModal.product ? 'ویرایش کالا' : 'افزودن کالای تازه'} onClose={requestClose}><ProductForm {...productModal} categories={categories} busy={busy} result={answerIn('product')} dirty={dialogDirty} {...question} onSave={saveProduct} onClose={requestClose} /></Modal>}
+    {categoryModal && <Modal closeDisabled={busy} title="ساخت دسته کالا" onClose={requestClose}><CategoryForm {...categoryModal} busy={busy} result={answerIn('category')} dirty={dialogDirty} {...question} onSave={saveCategory} onClose={requestClose} /></Modal>}
+    {selectedOrder && <OrderDialog order={selectedOrder} checkoutOpen={!closed} busy={busy} result={answerIn('order')} returnFocusRef={ordersPanel} onStatus={status => changeStatus(selectedOrder, status)} onClose={requestClose} />}
   </div>
 }

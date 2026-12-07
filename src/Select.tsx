@@ -3,7 +3,7 @@ import * as SelectPrimitive from '@radix-ui/react-select'
 import { Icon } from './ui'
 import './select.css'
 
-type Option = { value: string; label: string; disabled?: boolean }
+type Option = { value: string; label: string }
 type Props = {
   label: string
   value: string
@@ -43,7 +43,7 @@ export function Select({ label, value, onValueChange, options, placeholder = 'ا
           <SelectPrimitive.ScrollUpButton className="select-scroll select-scroll-up" aria-label="گزینه‌های بالاتر"><Icon name="chevron" size={15} /></SelectPrimitive.ScrollUpButton>
           <SelectPrimitive.Viewport className="select-viewport">
             {allowClear && value && <SelectPrimitive.Item className="select-option select-clear" value={clearValue}><SelectPrimitive.ItemText>{clearLabel}</SelectPrimitive.ItemText></SelectPrimitive.Item>}
-            {options.map(option => <SelectPrimitive.Item className="select-option" value={option.value} key={option.value} disabled={option.disabled} textValue={option.label}>
+            {options.map(option => <SelectPrimitive.Item className="select-option" value={option.value} key={option.value} textValue={option.label}>
               <SelectPrimitive.ItemText>{option.label}</SelectPrimitive.ItemText>
               <SelectPrimitive.ItemIndicator className="select-check"><Icon name="check" size={15} /></SelectPrimitive.ItemIndicator>
             </SelectPrimitive.Item>)}

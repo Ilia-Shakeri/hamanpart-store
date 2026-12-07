@@ -1,4 +1,4 @@
-import { afterEach, vi } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 
 class ResizeObserverStub { observe(){} unobserve(){} disconnect(){} }
@@ -8,5 +8,6 @@ Element.prototype.scrollIntoView=()=>{}
 Element.prototype.hasPointerCapture=()=>false
 Element.prototype.setPointerCapture=()=>{}
 Element.prototype.releasePointerCapture=()=>{}
-window.matchMedia=vi.fn().mockImplementation(query=>({matches:false,media:query,onchange:null,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){},dispatchEvent(){return false}}))
-afterEach(()=>{cleanup();localStorage.clear();document.body.style.overflow='';vi.unstubAllGlobals()})
+// A fresh stub for every test: restoreMocks does not undo an override placed on a vi.fn().
+beforeEach(()=>{window.matchMedia=vi.fn((query:string):MediaQueryList=>({matches:false,media:query,onchange:null,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){},dispatchEvent(){return false}}))})
+afterEach(()=>{cleanup();localStorage.clear();sessionStorage.clear();document.body.style.overflow='';delete document.documentElement.dataset.input;vi.unstubAllGlobals()})
