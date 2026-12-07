@@ -1,11 +1,13 @@
 import {spawnSync,spawn} from 'node:child_process'
 import {existsSync,readFileSync,mkdirSync} from 'node:fs'
 import {resolve} from 'node:path'
-import {fileURLToPath,pathToFileURL} from 'node:url'
+import {fileURLToPath} from 'node:url'
 import {createHash} from 'node:crypto'
+import {isMain} from '../server/environment.mjs'
 
 const ROOT=resolve(fileURLToPath(new URL('../',import.meta.url)))
 const hash=value=>createHash('sha256').update(value).digest('hex')
+const ownerOnly=create=>{const umask=process.umask(0o077);try{return create()}finally{process.umask(umask)}}
 
 export function supportedNode(version=process.versions.node){
   const [major,minor]=version.split('.').map(Number)
@@ -73,15 +75,15 @@ export async function runLocal({rootDir=ROOT,port=demoPort(),dbPath=resolve(root
   }
   const {createApp}=await import('../server/app.mjs')
   const {seedDemo}=await import('../server/demo.mjs')
-  const app=createApp({dbPath,distPath:resolve(rootDir,'dist'),publicHost:'127.0.0.1',adminHost:'localhost',production:false,secureCookies:false,trustProxy:false,allowedOrigins:[]})
+  const app=ownerOnly(()=>createApp({dbPath,distPath:resolve(rootDir,'dist'),publicHost:'127.0.0.1',adminHost:'localhost',production:false,secureCookies:false,trustProxy:false,allowedOrigins:[]}))
   try{
     const marked=app.store.db.prepare('SELECT value FROM meta WHERE key=?').get('demo_content_v1')
     if(!marked&&app.store.settings().demo===true){
       const rows=app.store.db.prepare('SELECT (SELECT COUNT(*) FROM orders)+(SELECT COUNT(*) FROM users) AS count').get().count
       if(rows&&dbPath!==':memory:'){
-        const folder=resolve(rootDir,'backups');mkdirSync(folder,{recursive:true})
+        const folder=resolve(rootDir,'backups')
         const backup=resolve(folder,`before-local-demo-${Date.now()}.sqlite`)
-        app.store.db.prepare('VACUUM INTO ?').run(backup)
+        ownerOnly(()=>{mkdirSync(folder,{recursive:true});app.store.db.prepare('VACUUM INTO ?').run(backup)})
         log(`A private database backup was saved: ${backup}`)
       }
       const demo=await seedDemo(app.store)
@@ -98,10 +100,11 @@ export async function runLocal({rootDir=ROOT,port=demoPort(),dbPath=resolve(root
   }catch(error){await app.close();throw error}
 }
 
-if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
+if(isMain(import.meta.url)){
   try{
     const args=process.argv.slice(2)
     if(args.some(arg=>arg!=='--no-open'))throw Error('Usage: run.bat [--no-open]')
+    if(process.env.DB_PATH)console.log('DB_PATH is not used here: this local demo always opens server/data/store.sqlite.')
     const result=await runLocal({open:!args.includes('--no-open')})
     if(result.app){
       let closing=false

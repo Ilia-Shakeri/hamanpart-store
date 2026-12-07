@@ -1,0 +1,32 @@
+[Unit]
+Description=Haman Part database backup
+
+[Service]
+Type=oneshot
+User=hamanpart
+Group=hamanpart
+WorkingDirectory=/opt/hamanpart/current
+EnvironmentFile=/etc/hamanpart/production.env
+# systemd reads $$ as $ and %% as %. Old copies are kept: agree a retention period with the owner,
+# watch the free space, and copy the files off this host.
+ExecStart=/bin/sh -c 'exec /usr/bin/node /opt/hamanpart/current/server/backup.mjs "/var/lib/hamanpart/backups/store-$$(date -u +%%Y%%m%%dT%%H%%M%%SZ).sqlite"'
+UMask=0077
+StateDirectory=hamanpart hamanpart/backups
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

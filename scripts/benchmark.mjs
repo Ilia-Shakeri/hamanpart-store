@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 
@@ -8,7 +9,10 @@ if (!['http:', 'https:'].includes(baseUrl.protocol) || baseUrl.username || baseU
 }
 const endpoint = new URL('/api/catalog', baseUrl)
 const count = Number(process.env.BENCH_REQUESTS || 100)
-if (!Number.isInteger(count) || count < 20 || count > 10000) throw new Error('BENCH_REQUESTS باید بین ۲۰ و ۱۰۰۰۰ باشد.')
+// The API allows 300 requests a minute per address; 280 plus the 10 warmups stays under it.
+if (!Number.isInteger(count) || count < 20 || count > 280) throw new Error('BENCH_REQUESTS باید بین ۲۰ و ۲۸۰ باشد؛ سرور بیش از ۳۰۰ درخواست در دقیقه را رد می‌کند.')
+const outputPath = process.argv[3] && resolve(process.argv[3])
+if (outputPath && existsSync(outputPath) && process.argv[4] !== '--overwrite') throw new Error('فایل گزارش از پیش وجود دارد. مسیر دیگری بدهید یا --overwrite را پس از مسیر بنویسید.')
 const samples = []
 let responseBytes = 0
 let productCount = 0
@@ -17,6 +21,7 @@ async function readCatalog(record) {
   const started = performance.now()
   const response = await fetch(endpoint, { signal: AbortSignal.timeout(10000) })
   const body = await response.text()
+  if (response.status === 429) throw new Error('سرور به سقف ۳۰۰ درخواست در دقیقه رسید. یک دقیقه صبر کنید و دوباره اجرا کنید.')
   if (!response.ok) throw new Error(`کاتالوگ پاسخ ${response.status} داد.`)
   const data = JSON.parse(body)
   if (!Array.isArray(data.products)) throw new Error('ساختار کاتالوگ نادرست است.')
@@ -48,8 +53,7 @@ const report = {
   p95BudgetMet: percentile(0.95) < 100,
   scope: 'Single-process read API on this host. No browser vitals, internet latency, concurrent checkout load or public-host guarantee.',
 }
-if (process.argv[3]) {
-  const outputPath = resolve(process.argv[3])
+if (outputPath) {
   await mkdir(dirname(outputPath), { recursive: true })
   await writeFile(outputPath, `${JSON.stringify(report, null, 2)}\n`)
 }
