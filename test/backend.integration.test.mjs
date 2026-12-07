@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
+import { gunzipSync } from 'node:zlib'
 import { createApp } from '../server/app.mjs'
 import { hashPassword, verifyPassword } from '../server/auth.mjs'
+import { contactPhone, phone } from '../server/validation.mjs'
 
 const customer = { name: 'خریدار آزمون', email: 'buyer@example.test', phone: '09123456789', address: 'تهران، خیابان آزمون، پلاک ۱۲', postalCode: '1234567890' }
 const orderInput = (items = [{ productId: 1, quantity: 1 }], extra = {}) => ({ items, customer, note: '', idempotencyKey: randomUUID(), ...extra })
@@ -111,6 +113,26 @@ test('checkout rejects malformed customer fields before reserving stock', async 
   }
   assert.equal(f.store.catalog().products[0].stock, stock)
   assert.equal(f.store.db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, 0)
+})
+
+test('refused phone numbers say what to type and contact numbers accept pasted separators', () => {
+  for (const value of ['', '123', '02112345678', '0912345678x']) assert.throws(() => phone(value), { status: 400, message: 'شماره موبایل باید ۱۱ رقم باشد و با ۰۹ شروع شود.' }, value)
+  for (const value of ['', '123', '00212345678']) assert.throws(() => contactPhone(value), { status: 400, message: 'شماره تماس باید ۱۱ رقم باشد و با ۰ شروع شود.' }, value)
+  assert.throws(() => phone('0'.repeat(31)), { status: 400, message: 'شماره موبایل درست نیست.' })
+  for (const value of ['021.1234.5678', '021\u20131234\u20135678', '\u200e+98 21 1234 5678']) assert.equal(contactPhone(value), '02112345678', value)
+})
+
+test('a postal code may carry spaces, dashes, Persian digits and direction marks but needs ten digits', async (t) => {
+  const f = await fixture(t)
+  const c = f.client()
+  for (const postalCode of ['12345-67891', ' ۱۲۳۴۵ ۶۷۸۹۱ ', '\u202a1234567891\u202c']) {
+    const result = await c.request('/api/orders', { method: 'POST', data: orderInput(undefined, { customer: { ...customer, postalCode } }) })
+    assert.equal(result.status, 201)
+    assert.equal(result.data.order.customer.postalCode, '1234567891')
+  }
+  for (const postalCode of ['12345-6789', '123456789012', '11111-11111', 1234567891, null]) {
+    assert.equal((await c.request('/api/orders', { method: 'POST', data: orderInput(undefined, { customer: { ...customer, postalCode } }) })).status, 400)
+  }
 })
 
 test('order price is authoritative and idempotent retries reserve stock once', async (t) => {
@@ -234,6 +256,12 @@ test('guest order data requires its receipt token and does not leak by identifie
   assert.equal((await c.request(path)).status, 404)
   assert.equal((await c.request(path, { headers: { 'X-Receipt-Token': 'wrong' } })).status, 404)
   assert.equal((await c.request(path, { headers: { 'X-Receipt-Token': 'é'.repeat(43) } })).status, 404)
+  const another = await c.request('/api/orders', { method: 'POST', data: orderInput() })
+  const token = result.data.receiptToken
+  for (const wrong of [another.data.receiptToken, `${token[0] === 'A' ? 'B' : 'A'}${token.slice(1)}`]) {
+    assert.match(wrong, /^[\w-]{43}$/)
+    assert.equal((await c.request(path, { headers: { 'X-Receipt-Token': wrong } })).status, 404)
+  }
   const receipt = await c.request(path, { headers: { 'X-Receipt-Token': result.data.receiptToken } })
   assert.equal(receipt.status, 200)
   assert.equal(receipt.data.order.customer.email, customer.email)
@@ -545,4 +573,315 @@ test('password hashes retain legacy account compatibility while new hashes state
   assert.equal(await verifyPassword(password, legacy), true)
   assert.equal(await verifyPassword('wrong-password-long', legacy), false)
   assert.equal(await verifyPassword(password, 'broken:hash'), false)
+})
+
+test('only eight password hashes run at once and a refused one frees no extra place', async () => {
+  const attempt = async () => {
+    const results = await Promise.allSettled([...Array.from({ length: 8 }, () => hashPassword('temporary-password')), verifyPassword('temporary-password'), hashPassword('temporary-password')])
+    assert.deepEqual(results.map(result => result.status), [...Array(8).fill('fulfilled'), 'rejected', 'rejected'])
+    for (const { reason } of results.slice(8)) assert.equal(reason.status, 503)
+  }
+  await attempt()
+  await attempt()
+})
+
+const expire = (f, id) => f.store.db.prepare('UPDATE orders SET expires_at=? WHERE id=?').run(new Date(Date.now() - 1000).toISOString(), id)
+const placeOrder = async (client, ...input) => {
+  const result = await client.request('/api/orders', { method: 'POST', data: orderInput(...input) })
+  assert.equal(result.status, 201)
+  return result.data.order
+}
+
+test('reading the catalog releases expired reservations and changes its ETag', async (t) => {
+  const f = await fixture(t)
+  const c = f.client()
+  const stock = f.store.catalog().products[0].stock
+  const order = await placeOrder(c)
+  const reserved = await c.request('/api/catalog')
+  assert.equal(reserved.data.products[0].stock, stock - 1)
+  expire(f, order.id)
+  const released = await c.request('/api/catalog', { headers: { 'If-None-Match': reserved.headers.get('etag') } })
+  assert.equal(released.status, 200)
+  assert.equal(released.data.products[0].stock, stock)
+  assert.notEqual(released.headers.get('etag'), reserved.headers.get('etag'))
+})
+
+test('the timer releases expired reservations without any request', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const app = createApp({ dbPath: ':memory:', logger: { error() {} } })
+  t.after(() => app.close())
+  const { id } = app.store.createOrder({ items: [{ productId: 1, quantity: 1 }], customer, note: '', idempotencyKey: randomUUID() }).order
+  const status = () => app.store.db.prepare('SELECT status FROM orders WHERE id=?').get(id).status
+  expire(app, id)
+  t.mock.timers.tick(59999)
+  assert.equal(status(), 'pending_payment')
+  t.mock.timers.tick(1)
+  assert.equal(status(), 'cancelled')
+})
+
+test('reads keep working while reservation cleanup fails and only writes report it', async (t) => {
+  const errors = []
+  const f = await fixture(t, { logger: { error: (...parts) => errors.push(parts.join(' ')) } })
+  const admin = await f.admin()
+  const owner = f.client()
+  await register(owner)
+  const order = await placeOrder(owner)
+  expire(f, order.id)
+  f.store.db.exec("CREATE TRIGGER no_events BEFORE INSERT ON order_events BEGIN SELECT RAISE(ABORT,'cleanup blocked'); END")
+  for (const path of ['/api/catalog', '/api/orders', `/api/orders/${order.id}`]) assert.equal((await owner.request(path)).status, 200, path)
+  assert.equal((await owner.request('/api/quote', { method: 'POST', data: { items: [{ productId: 1, quantity: 1 }] } })).status, 200)
+  for (const path of ['/api/admin/overview', '/api/admin/orders']) assert.equal((await admin.request(path)).status, 200, path)
+  assert.deepEqual(errors, ['Reservation cleanup failed: cleanup blocked'])
+  assert.equal((await owner.request('/api/orders', { method: 'POST', data: orderInput() })).status, 500)
+  assert.equal((await admin.request(`/api/admin/orders/${order.id}`, { method: 'PATCH', data: { status: 'cancelled' } })).status, 500)
+  f.store.db.exec('DROP TRIGGER no_events')
+  await placeOrder(owner)
+  assert.equal((await owner.request(`/api/orders/${order.id}`)).data.order.status, 'cancelled')
+})
+
+test('a cleanup that fails on one order still shows the stock it released for another', async (t) => {
+  const f = await fixture(t)
+  const c = f.client()
+  const stock = f.store.catalog().products.map(product => product.stock)
+  const broken = await placeOrder(c)
+  const healthy = await placeOrder(c, [{ productId: 2, quantity: 1 }])
+  assert.equal((await c.request('/api/catalog')).data.products[1].stock, stock[1] - 1)
+  f.store.db.prepare("UPDATE orders SET items='not json' WHERE id=?").run(broken.id)
+  for (const order of [broken, healthy]) expire(f, order.id)
+  const { products } = (await c.request('/api/catalog')).data
+  assert.deepEqual([products[0].stock, products[1].stock], [stock[0] - 1, stock[1]])
+})
+
+test('readiness fails when the shop data cannot be read while liveness stays up', async (t) => {
+  for (const damage of ["DELETE FROM meta WHERE key='settings'", 'DROP TABLE products']) {
+    const f = await fixture(t)
+    const c = f.client()
+    f.store.db.exec(`PRAGMA foreign_keys=OFF; ${damage}`)
+    const ready = await c.request('/health/ready')
+    assert.equal(ready.status, 503, damage)
+    assert.deepEqual(Object.keys(ready.data), ['ready', 'staticBuilt'])
+    assert.equal(ready.data.ready, false)
+    assert.equal((await c.request('/health/live')).status, 200)
+  }
+})
+
+test('refusals carry a machine code next to the message', async (t) => {
+  const f = await fixture(t)
+  const admin = await f.admin()
+  const c = f.client()
+  const post = (path, data) => c.request(path, { method: 'POST', data })
+  const refused = (response, code, message) => {
+    assert.equal(response.status, 409, code)
+    assert.equal(response.data.code, code)
+    assert.match(response.data.error, message)
+  }
+  const tooMany = [{ productId: 1, quantity: f.store.catalog().products[0].stock + 1 }]
+  refused(await post('/api/quote', { items: tooMany }), 'stock_conflict', /کافی نیست/)
+  refused(await post('/api/orders', orderInput(tooMany)), 'stock_conflict', /کافی نیست/)
+  refused(await post('/api/orders', orderInput(undefined, { expectedTotal: 1 })), 'total_changed', /مبلغ را دوباره/)
+  const input = orderInput()
+  const created = await post('/api/orders', input)
+  refused(await post('/api/orders', { ...input, note: 'دیگر' }), 'idempotency_mismatch', /تکراری/)
+  refused(await admin.request(`/api/admin/orders/${created.data.order.id}`, { method: 'PATCH', data: { status: 'shipped' } }), 'status_conflict', /مجاز نیست/)
+  refused(await admin.request('/api/admin/products/1', { method: 'PATCH', data: { expectedStock: 999 } }), 'stale_product', /موجودی تغییر کرده/)
+  const anonymous = await c.request('/api/orders')
+  assert.equal(anonymous.status, 401)
+  assert.equal(anonymous.data.code, 'session_required')
+  assert.match(anonymous.data.error, /^ابتدا/)
+  assert.deepEqual(Object.keys((await post('/api/quote', { items: [] })).data), ['error'])
+})
+
+test('an order claimed for another account is refused before any write', async (t) => {
+  const f = await fixture(t)
+  const one = f.client()
+  await register(one)
+  const oneId = (await one.request('/api/session')).data.user.id
+  const two = f.client()
+  await register(two)
+  const guest = f.client()
+  const send = (client, input) => client.request('/api/orders', { method: 'POST', data: input })
+  for (const [client, ownerId] of [[guest, oneId], [two, oneId], [one, null]]) {
+    const refused = await send(client, orderInput(undefined, { ownerId }))
+    assert.equal(refused.status, 409)
+    assert.equal(refused.data.code, 'owner_mismatch')
+  }
+  for (const ownerId of [0, -1, 1.5, '1', false]) assert.equal((await send(one, orderInput(undefined, { ownerId }))).status, 400)
+  assert.equal(f.store.db.prepare('SELECT COUNT(*) AS n FROM orders').get().n, 0)
+  assert.equal(f.store.db.prepare('SELECT COUNT(*) AS n FROM order_events').get().n, 0)
+  const input = orderInput()
+  const created = await send(one, { ...input, ownerId: oneId })
+  assert.equal(created.status, 201)
+  const replay = await send(one, input)
+  assert.equal(replay.headers.get('idempotency-replayed'), 'true')
+  assert.equal(replay.data.order.id, created.data.order.id)
+  assert.equal((await send(guest, orderInput(undefined, { ownerId: null }))).status, 201)
+  assert.deepEqual(f.store.db.prepare('SELECT user_id FROM orders ORDER BY user_id').all().map(row => row.user_id), [null, oneId])
+})
+
+test('parallel retries with one key and many buyers of the last units reserve exactly once each', async (t) => {
+  const f = await fixture(t)
+  f.store.db.prepare('UPDATE products SET stock=3 WHERE id=1').run()
+  const input = orderInput()
+  const retries = await Promise.all(Array.from({ length: 4 }, () => f.client().request('/api/orders', { method: 'POST', data: input })))
+  assert.deepEqual(retries.map(r => r.status), [201, 201, 201, 201])
+  assert.equal(new Set(retries.map(r => r.data.order.id)).size, 1)
+  assert.equal(f.store.catalog().products[0].stock, 2)
+  const buyers = await Promise.all(Array.from({ length: 5 }, () => f.client().request('/api/orders', { method: 'POST', data: orderInput() })))
+  assert.deepEqual(buyers.map(r => r.status).sort(), [201, 201, 409, 409, 409])
+  assert.equal(f.store.catalog().products[0].stock, 0)
+})
+
+test('admin order search accepts names and phones as people type them', async (t) => {
+  const f = await fixture(t)
+  const admin = await f.admin()
+  const c = f.client()
+  const target = await placeOrder(c, undefined, { customer: { ...customer, name: 'علی ۲', phone: '09120000007' } })
+  const spaced = await placeOrder(c, undefined, { customer: { ...customer, name: 'رضا علی‌نژاد', email: 'r_%\\1@example.test' } })
+  const search = async query => (await admin.request(`/api/admin/orders?query=${encodeURIComponent(query)}`)).data.orders.map(order => order.id)
+  for (const query of ['علی ۲', 'علی 2', 'علي ٢', '09120000007', '۰۹۱۲۰۰۰۰۰۰۷', '+989120000007', '00989120000007', '0912 000 0007', '(0912) 000-0007', '989120000007', '98 0912 000 0007', '+98 0912 000 0007', '0912.000.0007', '0912\u2013000\u20130007', '0912\u2060000\u20600007', '\u202a+98 912 000 0007\u202c', target.id, target.id.toLowerCase()]) assert.deepEqual(await search(query), [target.id], query)
+  for (const query of ['علی‌نژاد', 'علی نژاد', 'رضا  علي نژاد', 'r_%\\1@']) assert.deepEqual(await search(query), [spaced.id], query)
+  for (const query of ['%', '_']) assert.deepEqual(await search(query), [spaced.id], query)
+  assert.equal((await search('AK-')).length, 2)
+  assert.deepEqual(await search('0912 000 0008'), [])
+})
+
+test('names need visible characters and cannot hide direction overrides', async (t) => {
+  const f = await fixture(t)
+  const send = name => f.client().request('/api/orders', { method: 'POST', data: orderInput(undefined, { customer: { ...customer, name } }) })
+  for (const name of ['\u200c\u200c\u200c', 'ا\u200c\u200c', '\u200f \u200f', '\u202eرضا', 'رضا\u2066']) assert.equal((await send(name)).status, 400, JSON.stringify(name))
+  const accepted = await send('نیک‌نام رضایی')
+  assert.equal(accepted.status, 201)
+  assert.equal(accepted.data.order.customer.name, 'نیک‌نام رضایی')
+})
+
+test('product codes and categories that only look different are duplicates', async (t) => {
+  const f = await fixture(t)
+  const admin = await f.admin()
+  const { id, ...sample } = f.store.catalog().products[0]
+  const add = change => admin.request('/api/admin/products', { method: 'POST', data: { ...sample, sku: `TEST-${randomUUID()}`, ...change } })
+  for (const sku of [sample.sku, sample.sku.toLowerCase(), sample.sku.replace('1040', '۱۰۴۰')]) assert.equal((await add({ sku })).status, 409, sku)
+  assert.equal((await admin.request('/api/admin/products/2', { method: 'PATCH', data: { sku: sample.sku.toLowerCase() } })).status, 409)
+  assert.equal((await admin.request(`/api/admin/products/${id}`, { method: 'PATCH', data: { sku: sample.sku.toLowerCase() } })).status, 200)
+  // A twin saved before this rule stays editable.
+  f.store.db.prepare('UPDATE products SET sku=? WHERE id=2').run(sample.sku)
+  assert.equal((await admin.request('/api/admin/products/2', { method: 'PATCH', data: { stock: 3 } })).status, 200)
+  for (const title of ['فیلترها', 'فيلترها', ' فیلترها ', 'روغن  و سيالات', 'برف پاک كن']) assert.equal((await admin.request('/api/admin/categories', { method: 'POST', data: { title, icon: 'filter' } })).status, 409, title)
+  const created = await admin.request('/api/admin/categories', { method: 'POST', data: { title: 'باتري  خودرو', icon: 'spark' } })
+  assert.equal(created.status, 201)
+  assert.equal(created.data.category.title, 'باتری خودرو')
+  const product = await add({ category: 'باتري خودرو' })
+  assert.equal(product.status, 201)
+  assert.equal(product.data.product.category, 'باتری خودرو')
+})
+
+test('product edits reject a lower old price, an unknown vehicle and an unknown category', async (t) => {
+  const f = await fixture(t)
+  const admin = await f.admin()
+  const before = f.store.catalog().products[0]
+  for (const change of [{ oldPrice: before.price - 1 }, { vehicles: ['خودروی ناشناس'] }, { vehicles: [before.vehicles[0], 'خودروی ناشناس'] }, { category: 'دسته ناشناس' }, { visual: 'wheel' }, { color: 'green' }]) {
+    assert.equal((await admin.request(`/api/admin/products/${before.id}`, { method: 'PATCH', data: change })).status, 400, JSON.stringify(change))
+  }
+  assert.deepEqual(f.store.catalog().products[0], before)
+  assert.equal((await admin.request(`/api/admin/products/${before.id}`, { method: 'PATCH', data: { oldPrice: before.price } })).status, 200)
+})
+
+test('overview counts low stock and subscribers without listing phones and reports the last thirty days', async (t) => {
+  const f = await fixture(t)
+  const admin = await f.admin()
+  f.store.db.prepare('UPDATE products SET stock=6').run()
+  f.store.db.prepare('UPDATE products SET stock=5 WHERE id IN (1,2)').run()
+  f.store.db.prepare('UPDATE products SET stock=0 WHERE id=3').run()
+  assert.equal((await f.client().request('/api/subscribe', { method: 'POST', data: { phone: '09121112233', consent: true } })).status, 201)
+  const inside = await placeOrder(f.client(), [{ productId: 4, quantity: 1 }])
+  const outside = await placeOrder(f.client(), [{ productId: 5, quantity: 1 }])
+  const daysAgo = days => {
+    const date = new Date(Date.now() + 3.5 * 60 * 60 * 1000)
+    date.setUTCDate(date.getUTCDate() - days)
+    return date.toISOString().slice(0, 10)
+  }
+  for (const [order, days] of [[inside, 29], [outside, 30]]) f.store.db.prepare('UPDATE orders SET created_at=? WHERE id=?').run(`${daysAgo(days)}T08:30:00.000Z`, order.id)
+  const overview = await admin.request('/api/admin/overview')
+  // Each order leaves its product at five.
+  assert.equal(overview.data.metrics.lowStock, 5)
+  assert.equal(overview.data.metrics.subscribers, 1)
+  assert.equal('subscribers' in overview.data, false)
+  assert.equal(JSON.stringify(overview.data).includes('09121112233'), false)
+  assert.deepEqual(overview.data.reports.byDay.map(row => row.date), [daysAgo(29)])
+})
+
+test('the thirty-day report starts at midnight in Tehran', async (t) => {
+  const f = await fixture(t)
+  // 22:00 UTC is already the next day in Tehran.
+  const now = Date.parse(`${new Date().toISOString().slice(0, 10)}T22:00:00.000Z`)
+  t.mock.method(Date, 'now', () => now)
+  const admin = await f.admin()
+  const today = Date.parse(new Date(now + 3.5 * 60 * 60 * 1000).toISOString().slice(0, 10))
+  const midnight = today - 29 * 24 * 60 * 60 * 1000 - 3.5 * 60 * 60 * 1000
+  for (const [productId, time] of [[4, midnight], [5, midnight - 1000]]) {
+    const order = await placeOrder(f.client(), [{ productId, quantity: 1 }])
+    f.store.db.prepare('UPDATE orders SET created_at=? WHERE id=?').run(new Date(time).toISOString(), order.id)
+  }
+  const { byDay } = (await admin.request('/api/admin/overview')).data.reports
+  assert.deepEqual(byDay.map(row => [row.date, row.count]), [[new Date(today - 29 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), 1]])
+})
+
+test('large public and admin JSON compresses on request while order receipts never do', async (t) => {
+  const f = await fixture(t)
+  const admin = await f.admin()
+  const raw = (path, { host, headers = {}, data } = {}) => new Promise((done, reject) => {
+    const req = httpRequest({ hostname: '127.0.0.1', port: f.server.address().port, path, method: data ? 'POST' : 'GET', headers: { ...(host ? { Host: host } : {}), ...(data ? { 'Content-Type': 'application/json' } : {}), ...headers } }, res => {
+      const chunks = []
+      res.on('data', chunk => chunks.push(chunk))
+      res.on('end', () => done({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
+      res.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end(data && JSON.stringify(data))
+  })
+  const gzip = { 'Accept-Encoding': 'gzip, br' }
+  const plain = await raw('/api/catalog')
+  const zipped = await raw('/api/catalog', { headers: gzip })
+  assert.equal(plain.headers['content-encoding'], undefined)
+  assert.equal(zipped.headers['content-encoding'], 'gzip')
+  assert.equal(Number(zipped.headers['content-length']), zipped.body.length)
+  assert.ok(zipped.body.length <= 2500, String(zipped.body.length))
+  assert.deepEqual(gunzipSync(zipped.body), plain.body)
+  assert.equal((await raw('/api/catalog', { headers: { 'Accept-Encoding': 'gzip;q=0' } })).headers['content-encoding'], undefined)
+  assert.equal(zipped.headers.etag, plain.headers.etag)
+  const cached = await raw('/api/catalog', { headers: { ...gzip, 'If-None-Match': zipped.headers.etag } })
+  assert.equal(cached.status, 304)
+  assert.equal(cached.body.length, 0)
+  for (const response of [plain, zipped, cached]) assert.equal(response.headers.vary, 'Accept-Encoding')
+  f.store.db.prepare('UPDATE products SET stock=99 WHERE id=1').run()
+  const note = 'یادداشت آزمون '.repeat(60)
+  const order = await raw('/api/orders', { headers: gzip, data: orderInput(undefined, { note }) })
+  assert.equal(order.status, 201)
+  assert.ok(order.body.length > 1024)
+  assert.equal(order.headers['content-encoding'], undefined)
+  const changed = await raw('/api/catalog', { headers: { ...gzip, 'If-None-Match': zipped.headers.etag } })
+  assert.equal(JSON.parse(gunzipSync(changed.body)).products[0].stock, 98)
+  const session = { host: `localhost:${f.server.address().port}`, headers: { ...gzip, Cookie: admin.cookie } }
+  for (const path of ['/api/admin/overview', '/api/admin/orders']) {
+    const response = await raw(path, session)
+    assert.equal(response.headers['content-encoding'], 'gzip', path)
+    assert.equal(response.headers['cache-control'], 'no-store', path)
+    assert.equal(JSON.parse(gunzipSync(response.body)).orders[0].note, note.trim(), path)
+  }
+})
+
+test('HEAD mirrors GET on health and catalog without a body', async (t) => {
+  const f = await fixture(t, { distPath: join(tmpdir(), `autokala-missing-${randomUUID()}`) })
+  const c = f.client()
+  for (const path of ['/health/live', '/health/ready', '/api/catalog']) {
+    const get = await fetch(f.base + path)
+    const head = await fetch(f.base + path, { method: 'HEAD', headers: { Accept: 'text/html' } })
+    assert.equal(head.status, get.status, path)
+    assert.equal(head.headers.get('content-type'), get.headers.get('content-type'), path)
+    assert.equal(head.headers.get('etag'), get.headers.get('etag'), path)
+    assert.equal(await head.text(), '', path)
+  }
+  f.store.db.exec("DELETE FROM meta WHERE key='settings'")
+  assert.equal((await fetch(`${f.base}/health/ready`, { method: 'HEAD' })).status, 503)
+  assert.equal((await fetch(`${f.base}/api/session`, { method: 'HEAD' })).status, 404)
+  assert.equal((await c.request('/health/live')).headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()')
 })

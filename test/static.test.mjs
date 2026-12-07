@@ -156,3 +156,40 @@ test('production refuses a demo database and leaves it available to local mode',
   const reopened = createStore({dbPath})
   try { assert.equal(reopened.catalog().products.length,12) } finally { reopened.close() }
 })
+
+test('pages open for clients that accept anything while explicit data requests stay 404', async (t) => {
+  const f = await fixture(t)
+  for (const method of ['GET', 'HEAD']) {
+    for (const Accept of [undefined, '*/*', 'text/*', 'text/html', 'application/xhtml+xml, TEXT/HTML;q=0.9', 'image/webp, */*;q=0.8']) {
+      for (const path of ['/', '/account/history']) {
+        const page = await f.request(path, { method, headers: Accept ? { Accept } : {} })
+        assert.equal(page.status, 200, `${method} ${path} ${Accept}`)
+        assert.match(page.headers['content-type'], /text\/html/)
+        assert.equal(page.body.toString(), method === 'GET' ? html : '')
+      }
+    }
+    for (const Accept of ['application/json', 'image/*', 'text/html;q=0', '*/*;q=0.0']) assert.equal((await f.request('/account/history', { method, headers: { Accept } })).status, 404, Accept)
+  }
+  assert.equal((await f.request('/.env')).status, 404)
+  assert.equal((await f.request('/admin')).status, 404)
+  const refused = await f.request('/', { method: 'POST', data: {} })
+  assert.equal(refused.status, 405)
+  assert.equal(refused.headers.allow, 'GET, HEAD')
+})
+
+test('only photos named by their content hash are cached for good', async (t) => {
+  const f = await fixture(t)
+  await mkdir(join(f.distPath, 'products'))
+  const cache = async path => (await f.request(path)).headers['cache-control']
+  for (const name of ['oil-e0a40c654b.jpg', 'brake-pads-16c9e6f544.jpg']) {
+    await writeFile(join(f.distPath, 'products', name), 'photo')
+    assert.equal(await cache(`/products/${name}`), 'public, max-age=31536000, immutable', name)
+  }
+  for (const name of ['oil.jpg', 'oil-e0a40c654.jpg', 'oil-e0a40c654bb.jpg', 'oil-E0A40C654B.jpg', 'oil-e0a40c654b.png', 'credits.json']) {
+    await rm(join(f.distPath, 'products', 'oil-e0a40c654b.jpg'), { force: true })
+    await writeFile(join(f.distPath, 'products', name), 'photo')
+    assert.equal(await cache(`/products/${name}`), 'no-cache', name)
+  }
+  await writeFile(join(f.distPath, 'garage.webp'), 'photo')
+  assert.equal(await cache('/garage.webp'), 'no-cache')
+})
