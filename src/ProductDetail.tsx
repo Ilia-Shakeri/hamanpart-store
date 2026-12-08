@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Modal } from './Modal'
+import { Mixed } from './Mixed'
 import { ProductImage, PhotoCredit, productPhoto } from './ProductImage'
 import { ActionButton, useActionFeedback } from './ActionButton'
 import { CartNumber } from './cart-motion'
@@ -8,20 +9,20 @@ import { Icon, formatPrice } from './ui'
 import type { Product } from './types'
 import './product-page.css'
 
-type Props={product:Product;inCart:number;cartFull:boolean;saved:boolean;onFavorite:()=>void;onAdd:(quantity:number)=>boolean;onClose:()=>void;onCart:()=>void;checkoutOpen?:boolean;demo?:boolean}
+type Props={product:Product;inCart:number;cartFull:boolean;saved:boolean;onFavorite:()=>void;onAdd:(quantity:number)=>boolean;onClose:()=>void;onCart:()=>void;checkoutOpen?:boolean;demo?:boolean;returnFocusRef?:RefObject<HTMLElement|null>}
 
 function ProductPhotoDialog({product,onClose}:{product:Product;onClose:()=>void}) {
   const panel=useRef<HTMLDivElement>(null)
   const [failed,setFailed]=useState(false)
   const {closing,requestClose}=useDialogMotion(panel,false,onClose)
-  return <Modal className="product-photo-dialog" surfaceRef={panel} title="تصویر نمونه کالا" onClose={requestClose} closeDisabled={closing}>
+  return <Modal className="product-photo-dialog" surfaceRef={panel} title="تصویر کالا" label={`تصویر ${product.name}`} onClose={requestClose} closeDisabled={closing}>
     <div className="product-photo-stage"><ProductImage product={product} eager onUnavailable={()=>setFailed(true)}/></div>
-    {failed&&<p className="product-photo-caption" role="status">تصویر بارگذاری نشد؛ نمای ساده کالا نمایش داده می‌شود.</p>}
-    <p className="product-photo-caption">{product.name}</p><PhotoCredit product={product}/>
+    {failed&&<p className="product-photo-caption" role="status">تصویر بارگذاری نشد.</p>}
+    <p className="product-photo-caption"><Mixed text={product.name}/></p>{!failed&&<PhotoCredit product={product}/>}
   </Modal>
 }
 
-export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,onAdd,onClose,onCart,checkoutOpen=true,demo=true}:Props) {
+export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,onAdd,onClose,onCart,checkoutOpen=true,demo=true,returnFocusRef}:Props) {
   const panel=useRef<HTMLDivElement>(null)
   const openCartAfter=useRef(false)
   const {closing,requestClose}=useDialogMotion(panel,false,()=>{onClose();if(openCartAfter.current)onCart()})
@@ -30,6 +31,9 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
   const [quantity,setQuantity]=useState(1)
   const feedback=useActionFeedback()
   const id=useId()
+  const stepper=useRef<HTMLDivElement>(null)
+  const cartLink=useRef<HTMLButtonElement>(null)
+  const added=useRef(false)
   const maximum=Math.max(0,Math.min(product.stock,99)-inCart)
   const selected=Math.min(quantity,Math.max(1,maximum))
   const unavailable=product.stock<=0
@@ -39,43 +43,45 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
   const photo=productPhoto(product)
   useEffect(()=>{setFailedPhoto(false)},[photo?.src])
   useEffect(()=>{setQuantity(current=>Math.max(1,Math.min(current,maximum)))},[maximum])
+  // Adding the last unit disables the button that was just used, so focus moves to the next useful one.
+  useLayoutEffect(()=>{if(added.current&&blocked)cartLink.current?.focus();added.current=false},[inCart])
+  const step=(next:number)=>{feedback.clear();setQuantity(next);if(next<=1||next>=maximum)stepper.current?.focus()}
   const viewCart=()=>{if(closing)return;openCartAfter.current=true;requestClose()}
-  const add=()=>{if(closing||blocked)return;feedback.clear();if(onAdd(selected))feedback.complete()}
+  const add=()=>{if(closing||blocked)return;feedback.clear();if(onAdd(selected)){added.current=true;feedback.complete()}}
   const buttonLabel=unavailable?'ناموجود':cartFull?'سبد پر است':maximum===0?'سقف تعداد در سبد':'افزودن به سبد'
   return <>
-    <Modal className="product-detail-dialog product-page" surfaceRef={panel} title="جزئیات کالا" onClose={requestClose} closeDisabled={closing} footer={checkoutOpen&&<div className="product-buybar">
-      <div className="product-buy-total"><span>{selected===1?'قیمت کالا':`جمع ${formatPrice(selected)} عدد`}<small>تومان</small></span><strong><CartNumber value={product.price*selected}/></strong></div>
+    <Modal className="product-detail-dialog product-page" surfaceRef={panel} title="جزئیات کالا" label={product.name} onClose={requestClose} closeDisabled={closing} returnFocusRef={returnFocusRef} footer={checkoutOpen&&<div className="product-buybar">
+      <div className="product-buy-total"><span>{selected===1?'قیمت کالا':`جمع ${formatPrice(selected)} عدد`}</span><strong><CartNumber value={product.price*selected}/> <small>تومان</small></strong></div>
       <div className="product-buy-actions">
-        {(inCart>0||cartFull)&&<button type="button" className="product-view-cart" disabled={closing} onClick={viewCart}><Icon name="bag" size={18}/>دیدن سبد {inCart>0&&<span>{formatPrice(inCart)}</span>}</button>}
+        {(inCart>0||cartFull)&&<button type="button" ref={cartLink} className="product-view-cart" disabled={closing} onClick={viewCart}><Icon name="bag" size={18}/>دیدن سبد {inCart>0&&<span>{formatPrice(inCart)}</span>}</button>}
         <ActionButton type="button" disabled={blocked||closing} done={feedback.done} doneLabel="به سبد اضافه شد" onClick={add}><Icon name="cart" size={19}/>{buttonLabel}</ActionButton>
       </div>
-      <p className="product-buy-note"><Icon name="shield" size={13}/>قیمت و موجودی نمونه‌اند؛ مبلغ نهایی هنگام ثبت بررسی می‌شود.</p>
     </div>}>
       <div className="product-page-body" tabIndex={0} role="region" aria-label="تصویر و مشخصات کالا">
         <div className="product-page-grid">
           <div className="product-page-heading">
             <div className="product-page-meta"><span>{product.category}</span><button type="button" disabled={closing} className={saved?'product-save is-saved':'product-save'} aria-pressed={saved} onClick={onFavorite}><Icon name="heart" size={19}/>نشان کالا</button></div>
-            <span className="product-brand">{product.brand}</span><h3 className="product-page-title">{product.name}</h3>
+            <span className="product-brand">{product.brand}</span><h3 className="product-page-title"><Mixed text={product.name}/></h3>
             <p className="product-code">کد کالا <bdi dir="ltr">{product.sku}</bdi></p>
+            {demo&&<p className="product-demo-note">قیمت، موجودی و سازگاری این کالا نمونه‌اند.</p>}
           </div>
           <div className="product-page-media">
-            <div className="product-page-image"><span className="product-photo-tag">عکس نمونه</span>{reduction>0&&<span className="product-reduction">{formatPrice(reduction)}٪ {demo?'کاهش نمونه':'تخفیف'}</span>}
-              {photo?<button type="button" disabled={closing||failedPhoto} onClick={()=>setPhotoOpen(true)} aria-label={failedPhoto?'تصویر بارگذاری نشد':'نمایش تصویر بزرگ کالا'}><ProductImage product={product} eager onUnavailable={()=>setFailedPhoto(true)}/><span className="product-image-expand"><Icon name={failedPhoto?'box':'search'} size={16}/>{failedPhoto?'تصویر بارگذاری نشد':'نمایش تصویر بزرگ کالا'}</span></button>:<div className="product-no-photo"><ProductImage product={product}/><span>تصویر این کالا در دسترس نیست.</span></div>}
+            <div className="product-page-image">{reduction>0&&<span className="product-reduction">{formatPrice(reduction)}٪ تخفیف</span>}
+              {photo?<button type="button" disabled={closing||failedPhoto} onClick={()=>setPhotoOpen(true)} aria-label={failedPhoto?'تصویر بارگذاری نشد':'نمایش تصویر بزرگ کالا'}><ProductImage product={product} eager onUnavailable={()=>setFailedPhoto(true)}/><span className="product-image-expand">{failedPhoto?'تصویر بارگذاری نشد':'نمایش تصویر بزرگ کالا'}</span></button>:<div className="product-no-photo"><ProductImage product={product}/><span>تصویر این کالا در دسترس نیست.</span></div>}
             </div>
-            <PhotoCredit product={product}/>
+            {!failedPhoto&&<PhotoCredit product={product}/>}
           </div>
           <div className="product-page-info">
-            <div className="product-price-card"><div><span>{demo?'قیمت هر عدد · نمونه':'قیمت هر عدد'}</span>{oldPrice&&<del>{formatPrice(oldPrice)} تومان</del>}<strong><CartNumber value={product.price}/><small>تومان</small></strong></div><span className={unavailable?'product-availability is-unavailable':'product-availability'}><Icon name={unavailable?'x':'check'} size={15}/>{unavailable?'ناموجود':`${formatPrice(product.stock)} عدد موجودی${demo?' نمونه':''}`}</span></div>
-            <p className="product-page-description">{product.description}</p>
-            {checkoutOpen&&!blocked&&<div className="product-quantity-row"><div><label id={`${id}-quantity`}>تعداد برای افزودن</label><small>{inCart>0?`${formatPrice(inCart)} عدد از این کالا در سبد است.`:'تعداد دلخواه را انتخاب کن.'}</small></div><div className="product-quantity" role="group" aria-labelledby={`${id}-quantity`}>
-              <button type="button" disabled={closing||selected<=1} aria-label="کم کردن تعداد" onClick={()=>{feedback.clear();setQuantity(value=>Math.max(1,value-1))}}><Icon name="minus" size={17}/></button><span aria-live="polite" aria-atomic="true"><CartNumber value={selected}/></span><button type="button" disabled={closing||selected>=maximum} aria-label="زیاد کردن تعداد" onClick={()=>{feedback.clear();setQuantity(value=>Math.min(maximum,value+1))}}><Icon name="plus" size={17}/></button>
+            <div className="product-price-card"><div><span>قیمت هر عدد</span>{oldPrice&&<del>{formatPrice(oldPrice)} تومان</del>}<strong><CartNumber value={product.price}/> <small>تومان</small></strong></div><span className={unavailable?'product-availability is-unavailable':'product-availability'}>{unavailable?'ناموجود':`${formatPrice(product.stock)} عدد موجود`}</span></div>
+            <p className="product-page-description"><Mixed text={product.description}/></p>
+            {checkoutOpen&&!blocked&&<div className="product-quantity-row"><div><label id={`${id}-quantity`}>تعداد برای افزودن</label>{inCart>0&&<small>{formatPrice(inCart)} عدد از این کالا در سبد است.</small>}</div><div className="product-quantity" ref={stepper} tabIndex={-1} role="group" aria-labelledby={`${id}-quantity`}>
+              <button type="button" disabled={closing||selected<=1} aria-label="کم کردن تعداد" onClick={()=>step(Math.max(1,selected-1))}><Icon name="minus" size={17}/></button><span aria-live="polite" aria-atomic="true"><CartNumber value={selected}/></span><button type="button" disabled={closing||selected>=maximum} aria-label="زیاد کردن تعداد" onClick={()=>step(Math.min(maximum,selected+1))}><Icon name="plus" size={17}/></button>
             </div></div>}
-            {!checkoutOpen?<p className="product-blocked">ثبت سفارش هنوز فعال نیست.</p>:blocked&&<p className="product-blocked" role="status">{unavailable?'این کالا فعلاً موجود نیست؛ می‌توانی برای بعد نشانش کنی.':cartFull?'سبد به سقف ۵۰ کالای متفاوت رسیده است. ابتدا یک کالا را از سبد حذف کن.':'تعداد این کالا در سبد به سقف موجودی یا ۹۹ عدد رسیده است.'}</p>}
-            <section className="product-fit-note"><Icon name="car" size={21}/><div><h4>قطعه درست را با کد فنی پیدا کن.</h4><p>مدل خودرو به‌تنهایی کافی نیست؛ کد قطعه و دفترچه خودرو را تطبیق بده.{demo&&' سازگاری‌های این نسخه نمونه‌اند.'}</p></div></section>
+            {!checkoutOpen?<p className="product-closed">ثبت سفارش هنوز فعال نیست.</p>:blocked&&<p className={unavailable?'product-blocked':'product-closed'} role="status">{unavailable?'این کالا فعلاً موجود نیست.':cartFull?'سبد به سقف ۵۰ کالای متفاوت رسیده است؛ ابتدا یک کالا را حذف کنید.':inCart>=99?'از هر کالا حداکثر ۹۹ عدد در سبد جا می‌گیرد.':'همه موجودی این کالا در سبد شماست.'}</p>}
+            <section className="product-fit-note"><h4>کد فنی را با دفترچه خودرو تطبیق دهید.</h4><p>نام مدل به‌تنهایی برای تشخیص سازگاری کافی نیست.</p></section>
             <div className="product-spec-sections">
-              <details open><summary>مشخصات کالا<Icon name="chevron" size={17}/></summary><dl><div><dt>برند</dt><dd>{product.brand}</dd></div><div><dt>کد کالا</dt><dd><bdi dir="ltr">{product.sku}</bdi></dd></div><div><dt>دسته</dt><dd>{product.category}</dd></div><div><dt>{demo?'موجودی نمونه':'موجودی'}</dt><dd>{formatPrice(product.stock)} عدد</dd></div></dl></details>
-              <details><summary>{demo?'خودروهای نمونه':'خودروهای سازگار'}<small>{formatPrice(product.vehicles.length)} مدل</small><Icon name="chevron" size={17}/></summary><div className="product-vehicles">{product.vehicles.length?<ul>{product.vehicles.map((vehicle,index)=><li key={`${vehicle}-${index}`}><Icon name="car" size={15}/>{vehicle}</li>)}</ul>:<p>برای این کالا خودرویی ثبت نشده است.</p>}<p>تأیید نهایی با مشخصات سازنده و کد فنی لازم است.</p></div></details>
-              <details><summary>درباره ارسال و پرداخت<Icon name="chevron" size={17}/></summary><p className="product-service-note">{demo?'در این نسخه آزمایشی وجهی دریافت نمی‌شود.':'شرایط ارسال و پرداخت را در راهنمای خرید ببینید.'}</p></details>
+              <details open><summary>مشخصات کالا<Icon name="chevron" size={17}/></summary><dl><div><dt>برند</dt><dd>{product.brand}</dd></div><div><dt>کد کالا</dt><dd><bdi dir="ltr">{product.sku}</bdi></dd></div><div><dt>دسته</dt><dd>{product.category}</dd></div><div><dt>موجودی</dt><dd>{formatPrice(product.stock)} عدد</dd></div></dl></details>
+              <details><summary>خودروهای سازگار{product.vehicles.length>0&&<small>{formatPrice(product.vehicles.length)} مدل</small>}<Icon name="chevron" size={17}/></summary><div className="product-vehicles">{product.vehicles.length?<ul>{product.vehicles.map((vehicle,index)=><li key={`${vehicle}-${index}`}>{vehicle}</li>)}</ul>:<p>برای این کالا خودرویی ثبت نشده است.</p>}</div></details>
             </div>
           </div>
         </div>

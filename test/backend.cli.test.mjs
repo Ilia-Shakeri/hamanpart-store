@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, readFile, readdir, stat, chmod, access } from 'node:fs/promises'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { createApp } from '../server/app.mjs'
 import { createStore } from '../server/store.mjs'
 import { createSession, verifyPassword } from '../server/auth.mjs'
 
@@ -27,7 +29,7 @@ async function fixture(t) {
     await rm(target,{recursive:true,force:true})
   })
   await writeFile(passwordPath,password,{mode:0o600})
-  const run = (script,args = []) => execute(process.execPath,[resolve(root,'server',script),...args],{cwd:root,env:{...process.env,DB_PATH:dbPath,ADMIN_PASSWORD_FILE:passwordPath},maxBuffer:1024*1024,timeout:45000})
+  const run = (script,args = [],{env = {},cwd = root} = {}) => execute(process.execPath,[resolve(root,'server',script),...args],{cwd,env:{...process.env,DB_PATH:dbPath,ADMIN_PASSWORD_FILE:passwordPath,...env},maxBuffer:1024*1024,timeout:45000})
   const open = () => { const store = createStore({dbPath}); stores.push(store); return store }
   return {directory,dbPath,passwordPath,password,run,open}
 }
@@ -83,4 +85,67 @@ test('backup command copies current WAL data and refuses to replace either datab
   await assert.rejects(() => f.run('backup.mjs',[f.dbPath]),error => /new file/.test(error.stderr))
   assert.deepEqual(await readFile(target),before)
   assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM orders').get().n,1)
+})
+
+test('admin command refuses inline passwords and an unknown reset, and names the database it used', async t => {
+  const f = await fixture(t)
+  const args = ['--email','operator@example.test','--name','مدیر آزمون']
+  await assert.rejects(() => f.run('admin.mjs',[...args,'--password=unused-value']),error => /no password arguments/.test(error.stderr))
+  const created = await f.run('admin.mjs',args)
+  assert.ok(created.stdout.includes(f.dbPath))
+  assert.equal(created.stderr.includes('password file'),false)
+  await assert.rejects(() => f.run('admin.mjs',['--email','oprator@example.test','--name','مدیر آزمون','--reset']),error => error.code === 1 && /No such account/.test(error.stderr))
+  const store = f.open()
+  assert.deepEqual(store.db.prepare('SELECT email FROM users').all().map(row => row.email),['operator@example.test'])
+})
+
+test('data commands refuse a production database path that is not absolute and write nothing', async t => {
+  const f = await fixture(t)
+  for (const [script,args] of [['admin.mjs',['--email','operator@example.test','--name','مدیر آزمون']],['backup.mjs',['copy.sqlite']],['demo.mjs',[]]]) {
+    for (const DB_PATH of ['','data/store.sqlite']) await assert.rejects(() => f.run(script,args,{cwd:f.directory,env:{NODE_ENV:'production',DB_PATH}}),error => error.code === 1 && /absolute DB_PATH/.test(error.stderr),script)
+  }
+  assert.deepEqual(await readdir(f.directory),['password.txt'])
+})
+
+test('new databases and backups are readable by their owner only', {skip:process.platform === 'win32' && 'POSIX file modes'}, async t => {
+  const f = await fixture(t)
+  await chmod(f.passwordPath,0o644)
+  // The child inherits the umask, so a loose one proves the command sets its own.
+  const previous = process.umask(0o022)
+  try {
+    const created = await f.run('admin.mjs',['--email','operator@example.test','--name','مدیر آزمون'],{env:{DB_PATH:join(f.directory,'data','store.sqlite')}})
+    assert.match(created.stderr,/read the password file/)
+    await f.run('backup.mjs',[join(f.directory,'backups','copy.sqlite')],{env:{DB_PATH:join(f.directory,'data','store.sqlite')}})
+    await f.run('demo.mjs',[],{env:{DB_PATH:join(f.directory,'demo','store.sqlite')}})
+  } finally { process.umask(previous) }
+  for (const path of ['data','data/store.sqlite','backups','backups/copy.sqlite','demo','demo/store.sqlite']) assert.equal((await stat(join(f.directory,path))).mode & 0o077,0,path)
+})
+
+test('backup refuses a source without store data and leaves no file behind', async t => {
+  const f = await fixture(t)
+  const target = join(f.directory,'backup.sqlite')
+  const other = new DatabaseSync(join(f.directory,'other.sqlite'))
+  other.exec('CREATE TABLE notes (body TEXT)')
+  other.close()
+  await writeFile(join(f.directory,'empty.sqlite'),'')
+  await writeFile(join(f.directory,'text.sqlite'),'not a database '.repeat(100))
+  for (const [name,message] of [['empty.sqlite',/not a store/],['other.sqlite',/not a store/],['text.sqlite',/not a database/],['missing.sqlite',/missing/]]) {
+    await assert.rejects(() => f.run('backup.mjs',[target],{env:{DB_PATH:join(f.directory,name)}}),error => error.code === 1 && message.test(error.stderr),name)
+    await assert.rejects(() => access(target),{code:'ENOENT'},name)
+  }
+})
+
+test('the server starts from a backup copy with its orders and receipts', async t => {
+  const f = await fixture(t)
+  const created = f.open().createOrder({items:[{productId:1,quantity:2}],customer:{name:'خریدار آزمون',email:'buyer@example.test',phone:'09123456789',address:'تهران، نشانی آزمون، پلاک ۴',postalCode:'1234567890'},note:'',idempotencyKey:'backup-boot-regression'})
+  const target = join(f.directory,'backup.sqlite')
+  assert.match((await f.run('backup.mjs',[target])).stdout,/12 products, 1 orders/)
+  const app = createApp({dbPath:target,logger:{error() {}}})
+  t.after(() => app.close())
+  app.server.listen(0,'127.0.0.1')
+  await once(app.server,'listening')
+  const response = await fetch(`http://127.0.0.1:${app.server.address().port}/api/orders/${created.order.id}`,{headers:{'X-Receipt-Token':created.receiptToken}})
+  assert.equal(response.status,200)
+  assert.equal((await response.json()).order.total,created.order.total)
+  await app.close()
 })

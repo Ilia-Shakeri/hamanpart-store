@@ -1,13 +1,13 @@
 import {beforeEach,it,expect,vi} from 'vitest'
 import {render,screen,act,fireEvent,waitFor} from '@testing-library/react'
 import {AccountDialog} from '../../src/AccountDialog'
-import {api} from '../../src/api'
+import {api,ApiError} from '../../src/api'
 vi.mock('../../src/api',async original=>({...await original<typeof import('../../src/api')>(),api:vi.fn()}))
 beforeEach(()=>{vi.mocked(api).mockReset()})
 it('keeps a car status while account orders load instead of claiming there are no orders',async()=>{
   let finish!:(value:unknown)=>void
   vi.mocked(api).mockImplementation(()=>new Promise(resolve=>{finish=resolve}) as never)
-  render(<AccountDialog user={{id:5,name:'خریدار نمونه',email:'test@example.test',role:'customer'}} adminRequested={false} onClose={()=>{}} onAuthenticated={()=>{}} onLogout={()=>{}}/>)
+  render(<AccountDialog user={{id:5,name:'خریدار نمونه',email:'test@example.test',role:'customer'}} onClose={()=>{}} onAuthenticated={()=>{}} onLogout={()=>{}}/>)
   expect(screen.getByRole('status').textContent).toContain('در حال دریافت سفارش‌ها')
   expect(screen.queryByText('هنوز سفارشی با این حساب ثبت نشده است.')).toBeNull()
   await act(async()=>finish({orders:[],pagination:{hasMore:false}}))
@@ -16,7 +16,7 @@ it('keeps a car status while account orders load instead of claiming there are n
 })
 it('shows a retry after an order history error without a false empty claim',async()=>{
   vi.mocked(api).mockRejectedValueOnce(new Error('ارتباط قطع شد')).mockResolvedValue({orders:[],pagination:{hasMore:false}} as never)
-  render(<AccountDialog user={{id:5,name:'خریدار نمونه',email:'test@example.test',role:'customer'}} adminRequested={false} onClose={()=>{}} onAuthenticated={()=>{}} onLogout={()=>{}}/>)
+  render(<AccountDialog user={{id:5,name:'خریدار نمونه',email:'test@example.test',role:'customer'}} onClose={()=>{}} onAuthenticated={()=>{}} onLogout={()=>{}}/>)
   await screen.findByText('ارتباط قطع شد')
   expect(screen.queryByText('هنوز سفارشی با این حساب ثبت نشده است.')).toBeNull()
   fireEvent.click(screen.getByRole('button',{name:'دریافت دوباره سفارش‌ها'}))
@@ -25,7 +25,7 @@ it('shows a retry after an order history error without a false empty claim',asyn
 it('clears an old receipt when the tracking number changes',async()=>{
   const order={id:'AK-TEST',status:'pending_payment',createdAt:new Date().toISOString(),items:[],shipping:0,total:100}
   vi.mocked(api).mockResolvedValue({order} as never)
-  render(<AccountDialog user={null} adminRequested={false} onClose={()=>{}} onAuthenticated={()=>{}} onLogout={()=>{}}/>)
+  render(<AccountDialog user={null} onClose={()=>{}} onAuthenticated={()=>{}} onLogout={()=>{}}/>)
   fireEvent.click(screen.getByRole('button',{name:'پیگیری سفارش'}))
   fireEvent.change(screen.getByLabelText('شماره سفارش',{exact:true}),{target:{value:order.id}})
   fireEvent.submit(screen.getByLabelText('شماره سفارش',{exact:true}).closest('form')!)
@@ -35,9 +35,9 @@ it('clears an old receipt when the tracking number changes',async()=>{
   expect(screen.queryByRole('button',{name:'سفارش پیدا شد'})).toBeNull()
 })
 
-const guestProps={user:null,adminRequested:false,onClose:()=>{},onAuthenticated:()=>{},onLogout:()=>{}}
+const guestProps={user:null,onClose:()=>{},onAuthenticated:()=>{},onLogout:()=>{}}
 const sampleUser={id:5,name:'خریدار نمونه',email:'test@example.test',role:'customer' as const}
-const sampleOrder={id:'AK-TEST-ORDER',status:'pending_payment',createdAt:new Date().toISOString(),items:[{productId:1,name:'فیلتر نمونه',price:100,quantity:2,lineTotal:200}],subtotal:200,shipping:10,total:210,customer:{name:'نمونه',email:'test@example.test',phone:'09123456789',address:'نشانی ساختگی برای تست',postalCode:'1234567890'}}
+const sampleOrder={id:'AK-TEST-ORDER',status:'pending_payment',createdAt:new Date().toISOString(),items:[{productId:1,name:'روغن نمونه 10W-40',price:100,quantity:2,lineTotal:200}],subtotal:200,shipping:10,total:210,customer:{name:'نمونه',email:'test@example.test',phone:'09123456789',address:'نشانی ساختگی برای تست',postalCode:'1234567890'}}
 it('keeps password visibility local to a form and never includes its toggle in credentials',async()=>{
   const authenticated=vi.fn();vi.mocked(api).mockResolvedValue({user:sampleUser} as never)
   render(<AccountDialog {...guestProps} onAuthenticated={authenticated}/>)
@@ -48,7 +48,7 @@ it('keeps password visibility local to a form and never includes its toggle in c
   fireEvent.submit(password.closest('form')!)
   await waitFor(()=>expect(authenticated).toHaveBeenCalledWith(sampleUser))
   expect(JSON.parse(vi.mocked(api).mock.calls[0][1]!.body as string)).toEqual({email:sampleUser.email,password:'synthetic-password-123'})
-  fireEvent.click(screen.getByRole('button',{name:'ساخت حساب',exact:true}))
+  fireEvent.click(screen.getByRole('button',{name:'ساخت حساب'}))
   expect((screen.getByLabelText('رمز عبور',{exact:true}) as HTMLInputElement).type).toBe('password')
   expect((screen.getByLabelText('رمز عبور',{exact:true}) as HTMLInputElement).value).toBe('')
 })
@@ -58,8 +58,8 @@ it('locks auth mode and close during a real pending login and focuses a returned
   const form=screen.getByLabelText('رمز عبور').closest('form')!
   fireEvent.submit(form);fireEvent.submit(form)
   expect(vi.mocked(api)).toHaveBeenCalledOnce()
-  expect((screen.getByRole('button',{name:'ساخت حساب',exact:true}) as HTMLButtonElement).disabled).toBe(true)
-  fireEvent.click(screen.getByRole('button',{name:'بستن',exact:true}));expect(close).not.toHaveBeenCalled()
+  expect((screen.getByRole('button',{name:'ساخت حساب'}) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button',{name:'بستن'}));expect(close).not.toHaveBeenCalled()
   await act(async()=>reject(new Error('رمز درست نیست')))
   expect(document.activeElement).toBe(screen.getByRole('alert'))
 })
@@ -102,7 +102,7 @@ it('shows signed-in history separately from guest tracking and exposes native or
   const card=await screen.findByRole('article',{name:`سفارش ${sampleOrder.id}`})
   expect(card.querySelector('details')!.open).toBe(false)
   fireEvent.click(card.querySelector('summary')!)
-  expect(card.querySelector('details')!.open).toBe(true)
+  expect(card.querySelector('details')!.open).toBe(true);expect(card.querySelector('h5 .code')!.textContent).toBe('10W-40')
   expect(screen.queryByLabelText('شماره سفارش',{exact:true})).toBeNull()
   fireEvent.click(screen.getByRole('button',{name:'پیگیری سفارش'}))
   expect((screen.getByLabelText('کلید پیگیری',{exact:true}) as HTMLInputElement).required).toBe(false)
@@ -136,7 +136,7 @@ it('moves a successful sign-in into the focused account overview without closing
   const close=vi.fn();const view=render(<AccountDialog {...guestProps} onClose={close}/>)
   view.rerender(<AccountDialog {...guestProps} user={sampleUser} onClose={close}/>)
   await screen.findByText('هنوز سفارشی با این حساب ثبت نشده است.')
-  expect(document.activeElement).toBe(screen.getByRole('heading',{name:'سفارش‌های حساب',exact:true}))
+  expect(document.activeElement).toBe(screen.getByRole('heading',{name:'سفارش‌های حساب'}))
   expect(close).not.toHaveBeenCalled()
 })
 
@@ -154,4 +154,79 @@ it('does not leak a previous users late history page into a new account',async()
   await screen.findByText('هنوز سفارشی با این حساب ثبت نشده است.')
   await act(async()=>finish({orders:[{...sampleOrder,id:'AK-PRIVATE-OLD'}],pagination:{hasMore:false}}))
   expect(screen.queryByRole('article')).toBeNull()
+})
+
+const signedIn=()=>render(<AccountDialog {...guestProps} user={sampleUser}/>)
+const fillTracking=(id:string,key:string)=>{
+  fireEvent.click(screen.getByRole('button',{name:'پیگیری سفارش'}))
+  fireEvent.change(screen.getByLabelText('شماره سفارش'),{target:{value:id}});fireEvent.change(screen.getByLabelText('کلید پیگیری'),{target:{value:key}})
+  fireEvent.submit(screen.getByLabelText('شماره سفارش').closest('form')!)
+}
+it('turns an ended session into a focused sign-in and continues after signing in again',async()=>{
+  vi.mocked(api).mockRejectedValueOnce(new ApiError('ابتدا وارد شوید.',401,'session_required')).mockResolvedValueOnce({user:sampleUser} as never).mockResolvedValue({orders:[],pagination:{hasMore:false}} as never)
+  signedIn()
+  const alert=await screen.findByText('نشست شما پایان یافت. دوباره وارد شوید.');expect(document.activeElement).toBe(alert)
+  expect(screen.queryByRole('button',{name:'دریافت دوباره سفارش‌ها'})).toBeNull();expect(screen.queryByText(sampleUser.email)).toBeNull()
+  fireEvent.submit(screen.getByLabelText('رمز عبور').closest('form')!)
+  await screen.findByText('هنوز سفارشی با این حساب ثبت نشده است.');expect(screen.queryByRole('alert')).toBeNull()
+})
+it('says the session ended when the app signs the customer out while the dialog is open',async()=>{
+  vi.mocked(api).mockResolvedValue({orders:[sampleOrder],pagination:{hasMore:false}} as never)
+  const view=signedIn();await screen.findByRole('article')
+  view.rerender(<AccountDialog {...guestProps}/>)
+  expect(screen.getByRole('alert').textContent).toContain('نشست شما پایان یافت');expect(screen.getByLabelText('رمز عبور')).toBeTruthy();expect(screen.queryByRole('article')).toBeNull()
+})
+it('does not treat a wrong password as an ended session',async()=>{
+  vi.mocked(api).mockRejectedValue(new ApiError('ایمیل یا رمز درست نیست.',401))
+  render(<AccountDialog {...guestProps}/>);fireEvent.submit(screen.getByLabelText('رمز عبور').closest('form')!)
+  expect((await screen.findByRole('alert')).textContent).toBe('ایمیل یا رمز درست نیست.')
+})
+it.each(['ak-abcdef0123456789','AK-ABCDEF۰۱۲۳۴۵۶۷۸۹','\u200fAK-ABCDEF 0123456789\u200e'])('finds an order however its number was typed: %s',async typed=>{
+  vi.mocked(api).mockResolvedValue({order:sampleOrder} as never)
+  render(<AccountDialog {...guestProps}/>);fillTracking(typed,'\u202aab۱۲_x-Y \u202c');await screen.findByRole('article')
+  expect(vi.mocked(api).mock.calls[0][0]).toBe('/orders/AK-ABCDEF0123456789')
+  expect(vi.mocked(api).mock.calls[0][1]!.headers).toEqual({'X-Receipt-Token':'ab12_x-Y'})
+})
+it('explains an unusable key without sending it and an unknown number in plain words',async()=>{
+  vi.mocked(api).mockRejectedValue(new ApiError('مسیر پیدا نشد.',404))
+  render(<AccountDialog {...guestProps}/>);fillTracking('AK-12','کلید')
+  expect(screen.getByRole('alert').textContent).toContain('کلید پیگیری درست نیست');expect(vi.mocked(api)).not.toHaveBeenCalled()
+  fillTracking('AK-12','abc');expect((await screen.findByRole('alert')).textContent).toContain('سفارش پیدا نشد.')
+})
+it('removes the receipts saved on this device, after which none can be picked',()=>{
+  localStorage.setItem('autokala.receipts.v1',JSON.stringify([{id:'AK-SAVED',token:'test-key-123'}]))
+  render(<AccountDialog {...guestProps}/>);fireEvent.click(screen.getByRole('button',{name:'پیگیری سفارش'}))
+  const remove=screen.getByRole('button',{name:'حذف رسیدها'});expect(remove.closest('details')!.open).toBe(false);remove.focus();fireEvent.click(remove)
+  expect(localStorage.getItem('autokala.receipts.v1')).toBeNull();expect(screen.queryByLabelText('رسیدهای این دستگاه')).toBeNull()
+  expect(screen.getByRole('status').textContent).toBe('رسیدهای این دستگاه حذف شدند.');expect(document.activeElement).toBe(screen.getByRole('heading',{name:'پیگیری سفارش'}))
+})
+it('moves focus to the first order of a newly loaded page',async()=>{
+  vi.mocked(api).mockImplementation(async path=>(path==='/orders?limit=50'?{orders:[sampleOrder],pagination:{hasMore:true}}:{orders:[sampleOrder,{...sampleOrder,id:'AK-NEXT'},{...sampleOrder,id:'AK-LAST'}],pagination:{hasMore:false}}) as never)
+  signedIn();const more=await screen.findByRole('button',{name:'سفارش‌های بیشتر'});more.focus();fireEvent.click(more)
+  expect(await screen.findByRole('article',{name:'سفارش AK-NEXT'})).toBe(document.activeElement)
+})
+it('keeps focus in the dialog when the order list is requested again',async()=>{
+  vi.mocked(api).mockRejectedValueOnce(new Error('قطع')).mockResolvedValue({orders:[],pagination:{hasMore:false}} as never)
+  signedIn();const retry=await screen.findByRole('button',{name:'دریافت دوباره سفارش‌ها'});retry.focus();fireEvent.click(retry)
+  await screen.findByText('هنوز سفارشی با این حساب ثبت نشده است.');expect(document.activeElement).toBe(screen.getByRole('heading',{name:'سفارش‌های حساب'}))
+})
+it.each([true,false])('says on sign-in that new accounts are closed only when they are: %s',canRegister=>{
+  render(<AccountDialog {...guestProps} canRegister={canRegister}/>)
+  expect(Boolean(screen.queryByText('ساخت حساب تازه هنوز فعال نیست.'))).toBe(!canRegister);expect(Boolean(screen.queryByRole('button',{name:'ساخت حساب'}))).toBe(canRegister)
+})
+it('starts with one title, one heading and the form, without arrow icons',()=>{
+  render(<AccountDialog {...guestProps}/>)
+  expect(screen.getAllByRole('heading').map(heading=>heading.textContent)).toEqual(['حساب و پیگیری سفارش','ورود به حساب'])
+  expect(document.querySelector('button:not([role=combobox]) :is([data-icon=arrow],[data-icon=chevron],[data-icon=logout])')).toBeNull()
+  expect(screen.queryByText('حداقل ۱۲ نویسه')).toBeNull()
+  fireEvent.click(screen.getByRole('button',{name:'ساخت حساب'}));expect(document.getElementById(screen.getByLabelText('رمز عبور').getAttribute('aria-describedby')!)!.textContent).toBe('حداقل ۱۲ نویسه')
+})
+it('never lists orders of the account another tab switched to under this name',async()=>{
+  vi.mocked(api).mockResolvedValue({orders:[sampleOrder],pagination:{hasMore:true}} as never)
+  let active=sampleUser.id;const props={...guestProps,user:sampleUser,onCheckSession:vi.fn(async()=>active)}
+  const view=render(<AccountDialog {...props}/>);await screen.findByRole('article')
+  active=6;vi.mocked(api).mockResolvedValue({orders:[{...sampleOrder,id:'AK-SIX'}],pagination:{hasMore:false}} as never)
+  fireEvent.click(screen.getByRole('button',{name:'سفارش‌های بیشتر'}));await waitFor(()=>expect(screen.queryByRole('button',{name:/سفارش‌های بیشتر|در حال دریافت/})).toBeNull())
+  expect(screen.getAllByRole('article').map(card=>card.getAttribute('aria-label'))).toEqual([`سفارش ${sampleOrder.id}`]);view.unmount()
+  render(<AccountDialog {...props}/>);await waitFor(()=>expect(screen.queryByText('در حال دریافت سفارش‌ها…')).toBeNull());expect(screen.queryByRole('article')).toBeNull();expect(props.onCheckSession).toHaveBeenCalledTimes(3)
 })

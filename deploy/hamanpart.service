@@ -19,6 +19,20 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectHome=yes
 ProtectSystem=strict
+CapabilityBoundingSet=
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Not set: MemoryDenyWriteExecute stops V8. Try SystemCallFilter, RestrictAddressFamilies and
+# MemoryMax on the target host first.
 
 [Install]
 WantedBy=multi-user.target

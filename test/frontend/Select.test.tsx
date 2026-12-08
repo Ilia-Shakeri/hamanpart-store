@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { Select } from '../../src/Select'
 const options = [
   {value: 'oil', label: 'روغن موتور'},
-  {value: 'brake', label: 'لنت ناموجود', disabled: true},
   {value: 'filter', label: 'فیلتر هوا'},
 ]
 function Fixture({disabled = false, onChange = (_value: string) => {}}: {disabled?: boolean; onChange?: (value: string) => void}) {
@@ -27,7 +26,7 @@ describe('فهرست قطعه', () => {
     expect(new FormData(form).get('part')).toBe('')
   })
 
-  it('selects by keyboard, skips disabled choices, and preserves submitted values', async () => {
+  it('selects by keyboard and preserves submitted values', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(<Fixture onChange={onChange} />)

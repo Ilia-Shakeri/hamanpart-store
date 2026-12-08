@@ -37,14 +37,16 @@ export function createSession(store,userId,adminHost = false) {
   return token
 }
 const cookieName = (adminHost,secure) => `${secure ? '__Host-' : ''}autokala_${adminHost ? 'admin_' : ''}session`
-export function sessionToken(req,adminHost = false,secure = false) {
-  const cookies = (req.headers.cookie || '').split(';').map((item) => item.trim())
+function sessionTokens(req,adminHost,secure) {
   const name = `${cookieName(adminHost,secure)}=`
-  const matching = cookies.filter((item) => item.startsWith(name))
-  return matching.length === 1 ? matching[0].slice(name.length) : undefined
+  return (req.headers.cookie || '').split(';').map((item) => item.trim()).filter((item) => item.startsWith(name)).map((item) => item.slice(name.length))
+}
+export function revokeSessions(store,req,adminHost = false,secure = false) {
+  for (const token of sessionTokens(req,adminHost,secure)) store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha256(token))
 }
 export function sessionUser(store,req,adminHost = false,secure = false) {
-  const token = sessionToken(req,adminHost,secure)
+  const tokens = sessionTokens(req,adminHost,secure)
+  const token = tokens.length === 1 ? tokens[0] : undefined
   if (!token || !/^[\w-]{43}$/.test(token)) return null
   return publicUser(store.db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role=?').get(sha256(token),Date.now(),adminHost ? 'admin' : 'customer'))
 }

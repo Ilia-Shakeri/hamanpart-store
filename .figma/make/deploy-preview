@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Static upload only. The shop and admin need the Node API, so this shows a connection error
+# unless /api is served from the same origin. deploy/README.md is the full deployment.
 # Build in development mode to emit sourcemaps.
 npm run build -- --mode development
 figma make deploy-preview --build-dir dist

@@ -3,6 +3,7 @@ dist/
 build/
 .cache/
 .env*
+*.env
 .vite/
 vite.config.*.timestamp-*
 *.tsbuildinfo
@@ -17,6 +18,7 @@ backups/
 test-results/
 .env.local
 !.env.example
+!*.env.example
 .*-replay.*
 .tmp-*
 /.figma/design-context/

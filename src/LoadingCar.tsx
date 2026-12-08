@@ -1,5 +1,5 @@
-export function LoadingCar({ label = 'در حال دریافت…', inline = false, iconOnly = false }: {label?: string; inline?: boolean; iconOnly?: boolean}) {
-  return <span className={`car-loading${inline ? ' car-loading--inline' : ''}${iconOnly ? ' car-loading--icon' : ''}`} role="status" aria-live="polite">
+export function LoadingCar({ label = 'در حال دریافت…', inline = false }: {label?: string; inline?: boolean}) {
+  return <span className={`car-loading${inline ? ' car-loading--inline' : ''}`} role="status" aria-live="polite">
     <svg className="car-loading-scene" viewBox="0 0 120 44" fill="none" aria-hidden="true" focusable="false">
       <g className="car-loading-road"><path d="M-20 39H140" stroke="currentColor" strokeWidth="2" strokeDasharray="10 10"/></g>
       <g className="car-loading-body" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

@@ -6,6 +6,9 @@ import path from 'node:path'
 import siteConfiguration from './.figma/make/site.json' with { type: 'json' }
 
 
+// Absolute, glob-escaped root, so a checkout below a folder named "server" still works.
+const rootGlob = import.meta.dirname.replace(/\\/g, '/').replace(/[^\w/:.-]/g, '\\$&')
+
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
@@ -35,6 +38,13 @@ react(),
       host: process.env.FIGMA_DEV_SERVER_HOST || '127.0.0.1',
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
+      fs: {
+        // Replaces Vite's own list, so its defaults are repeated first.
+        deny: [
+          '.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
+          '*.env', '*.sqlite*', `${rootGlob}/server/**`, `${rootGlob}/backups/**`,
+        ],
+      },
       watch: {
         ignored: [
           '**/.figma/**',

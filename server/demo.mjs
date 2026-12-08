@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { createStore } from './store.mjs'
+import { isMain, requireProductionDatabase } from './environment.mjs'
 import { hashPassword } from './auth.mjs'
 
 const marker = 'demo_content_v1'
@@ -61,9 +60,11 @@ export async function seedDemo(store) {
   })
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMain(import.meta.url)) {
   let store
+  process.umask(0o077)
   try {
+    requireProductionDatabase()
     store = createStore()
     const result = await seedDemo(store)
     console.log(JSON.stringify({inserted:result.inserted,customers:result.customers,orders:result.orders,subscribers:result.subscribers}))

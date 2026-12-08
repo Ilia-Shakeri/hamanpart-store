@@ -16,5 +16,5 @@ export function ProductImage({product,eager=false,onUnavailable}:{product:Pick<P
 export function PhotoCredit({product}:{product:Pick<Product,'sku'|'visual'>}){
   const photo=productPhoto(product)
   if(!photo)return null
-  return <p className="photo-credit">عکس نمونه؛ برند و بسته‌بندی کالای نهایی ممکن است متفاوت باشد.<br/><a href={photo.sourceUrl} target="_blank" rel="noreferrer noopener">{photo.sourceTitle}</a> · {photo.photographer} · <a href={photo.licenseUrl} target="_blank" rel="noreferrer noopener">{photo.license}</a></p>
+  return <p className="photo-credit">عکس نمونه؛ برند و بسته‌بندی کالای نهایی ممکن است متفاوت باشد.<br/><a href={photo.sourceUrl} target="_blank" rel="noreferrer noopener"><bdi dir="ltr">{photo.sourceTitle}</bdi></a> · <bdi>{photo.photographer}</bdi> · <a href={photo.licenseUrl} target="_blank" rel="noreferrer noopener"><bdi dir="ltr">{photo.license}</bdi></a></p>
 }

@@ -3,6 +3,9 @@ import { readFileSync, statSync } from 'node:fs'
 import { createStore } from './store.mjs'
 import { hashPassword } from './auth.mjs'
 import * as valid from './validation.mjs'
+import { databasePath, requireProductionDatabase } from './environment.mjs'
+
+process.umask(0o077)
 
 function option(name) {
   const index = process.argv.indexOf(name)
@@ -30,7 +33,8 @@ async function hiddenInput(label) {
 
 let store
 try {
-  if (process.argv.includes('--password')) throw new Error('Use hidden prompt or ADMIN_PASSWORD_FILE; no password arguments.')
+  requireProductionDatabase()
+  if (process.argv.some((arg) => /^--password(?:=|$)/.test(arg))) throw new Error('Use hidden prompt or ADMIN_PASSWORD_FILE; no password arguments.')
   let name = option('--name')
   let email = option('--email')
   if (!name || !email) {
@@ -45,7 +49,9 @@ try {
   email = valid.email(email)
   let password
   if (process.env.ADMIN_PASSWORD_FILE) {
-    if (statSync(process.env.ADMIN_PASSWORD_FILE).size > 1024) throw new Error('Password file too large.')
+    const file = statSync(process.env.ADMIN_PASSWORD_FILE)
+    if (file.size > 1024) throw new Error('Password file too large.')
+    if (process.platform !== 'win32' && file.mode & 0o077) console.warn('Warning: other users can read the password file. Use mode 600.')
     password = readFileSync(process.env.ADMIN_PASSWORD_FILE,'utf8').replace(/^\uFEFF/,'').replace(/\r?\n$/,'')
   } else {
     password = await hiddenInput('Password (hidden, 12 to 128 chars): ')
@@ -56,6 +62,7 @@ try {
   const hash = await hashPassword(password)
   store = createStore()
   const existing = store.db.prepare('SELECT id FROM users WHERE email=?').get(email)
+  if (!existing && process.argv.includes('--reset')) throw new Error('No such account. --reset works only on an existing one.')
   if (existing) {
     if (!process.argv.includes('--reset')) throw new Error('Account exists. Use --reset only for an intended local admin reset.')
     store.transaction(() => {
@@ -63,6 +70,6 @@ try {
       store.db.prepare('DELETE FROM sessions WHERE user_id=?').run(existing.id)
     })
   } else store.db.prepare('INSERT INTO users(name,email,password_hash,role,created_at) VALUES (?,?,?,?,?)').run(name,email,hash,'admin',new Date().toISOString())
-  console.log('Admin account ready. Password not stored as text.')
+  console.log(`Admin account ready. Password not stored as text.\nDatabase: ${databasePath()}`)
 } catch (error) { console.error(error.message); process.exitCode = 1 }
 finally { store?.close() }

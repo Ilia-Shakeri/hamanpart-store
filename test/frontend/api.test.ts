@@ -1,4 +1,4 @@
-import { it,expect,vi } from 'vitest'
+import { afterEach,beforeEach,describe,it,expect,vi } from 'vitest'
 import { api,ApiError,normalize } from '../../src/api'
 
 it('preserves Headers instances, abort signals and same-origin credentials',async()=>{
@@ -53,4 +53,48 @@ it('still aborts a stalled request immediately when its caller cancels',async()=
   caller.abort()
   await rejected
   expect(deadline.signal.aborted).toBe(false)
+})
+
+describe('browsers without AbortSignal.any',()=>{
+  const native=AbortSignal.any
+  beforeEach(()=>{(AbortSignal as {any?:unknown}).any=undefined})
+  afterEach(()=>{AbortSignal.any=native})
+  const stalled=()=>{const seen:{signal?:AbortSignal}={};vi.stubGlobal('fetch',vi.fn((_path,options)=>new Promise((_resolve,reject)=>{seen.signal=options.signal;if(options.signal.aborted)reject(options.signal.reason);options.signal.addEventListener('abort',()=>reject(options.signal.reason))})));return seen}
+  it('completes a cancellable request and lets go of the caller signal',async()=>{
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('{"ok":true}')))
+    const caller=new AbortController(),added=vi.spyOn(caller.signal,'addEventListener'),removed=vi.spyOn(caller.signal,'removeEventListener')
+    await expect(api('/quote',{signal:caller.signal})).resolves.toEqual({ok:true})
+    expect(removed.mock.calls.map(call=>call[1])).toEqual(added.mock.calls.map(call=>call[1]))
+    expect(added).toHaveBeenCalledOnce()
+  })
+  it('aborts when the caller cancels, even before the request starts',async()=>{
+    const seen=stalled(),caller=new AbortController()
+    const request=expect(api('/orders',{signal:caller.signal})).rejects.toThrow('ارتباط با سرور برقرار نشد')
+    caller.abort();await request;expect(seen.signal!.aborted).toBe(true)
+    await expect(api('/orders',{signal:caller.signal})).rejects.toThrow('ارتباط با سرور برقرار نشد')
+  })
+  it('keeps the deadline',async()=>{
+    const seen=stalled(),deadline=new AbortController();vi.spyOn(AbortSignal,'timeout').mockReturnValue(deadline.signal)
+    const request=expect(api('/quote',{signal:new AbortController().signal})).rejects.toThrow('ارتباط با سرور برقرار نشد')
+    deadline.abort();await request;expect(seen.signal!.aborted).toBe(true)
+  })
+})
+it('explains an unusable header value in Persian without sending a request',async()=>{
+  const fetch=vi.fn();vi.stubGlobal('fetch',fetch)
+  await expect(api('/orders/AK-1',{headers:{'X-Receipt-Token':'کلید'}})).rejects.toThrow(/^[^A-Za-z]+$/)
+  expect(fetch).not.toHaveBeenCalled()
+})
+it('carries the machine code and the wait of a refused request',async()=>{
+  vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>new Response('{"error":"کمی بعد","code":"stock_conflict"}',{status:429,headers:{'Retry-After':'840'}})))
+  await expect(api('/auth/login')).rejects.toMatchObject({status:429,code:'stock_conflict',retryAfter:840})
+  vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>new Response('null',{status:500})))
+  await expect(api('/catalog')).rejects.toMatchObject({message:'انجام درخواست ممکن نشد.',code:undefined,retryAfter:undefined})
+})
+it('announces an ended session for account requests but not for a failed sign-in',async()=>{
+  const expired=vi.fn();window.addEventListener('haman:session-expired',expired)
+  try {
+    vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>new Response('{"error":"ابتدا وارد شوید."}',{status:401})))
+    await expect(api('/auth/login')).rejects.toMatchObject({status:401});expect(expired).not.toHaveBeenCalled()
+    await expect(api('/orders?limit=50')).rejects.toMatchObject({status:401,message:'ابتدا وارد شوید.'});expect(expired).toHaveBeenCalledOnce()
+  } finally {window.removeEventListener('haman:session-expired',expired)}
 })
