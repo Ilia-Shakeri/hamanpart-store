@@ -116,7 +116,7 @@
 .product-info > small { color: var(--muted); line-height: 1.7; overflow-wrap: anywhere; }
 .product-info h3 { margin-bottom: 10px; font-size: 1rem; font-weight: 750; }
 .product-title { display: block; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; line-height: 1.8; text-align: right; overflow-wrap: anywhere; text-wrap: balance; }
-.product-info .code { white-space: normal; overflow-wrap: anywhere; }
+.product-info .code { display: inline-block; max-width: 100%; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
 .product-title:hover { color: var(--green); }
 .price-row { display: grid; gap: 12px; margin-top: auto; }
 .price-row p { display: flex; flex-direction: column; align-items: flex-start; }

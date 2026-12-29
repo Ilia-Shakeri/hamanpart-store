@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { api, digits } from './api'
 import { ActionButton } from './ActionButton'
 import { Select } from './Select'
@@ -160,7 +160,7 @@ export function ProductForm({ product, note, categories, busy, result, dirty, as
     loadModels().then(list => { if (current) setModels(list) }, () => { if (current) setModelsFailed(true) })
     return () => { current = false }
   }, [])
-  useEffect(() => { if (result?.stock !== undefined) attend(node.current?.querySelector<HTMLElement>('[name=stock]')) }, [result])
+  useLayoutEffect(() => { if (result?.stock !== undefined) attend(node.current?.querySelector<HTMLElement>('[name=stock]')) }, [result])
   const set = (key: keyof typeof form) => (value: string) => setForm(current => ({ ...current, [key]: value }))
   const problemWith = (key: ProductNumber) => {
     if (key === 'price' && !plain(form.price) && (priceVisible || plain(form.oldPrice))) return 'ابتدا قیمت فروش را وارد کنید.'
