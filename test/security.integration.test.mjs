@@ -10,7 +10,7 @@ import { hashPassword } from '../server/auth.mjs'
 import { createStore } from '../server/store.mjs'
 
 async function fixture(t, options = {}) {
-  const app = createApp({ dbPath: ':memory:', logger: { error() {} }, ...options })
+  const app = createApp({ dbPath: ':memory:', inquiryMode: false, logger: { error() {} }, ...options })
   await new Promise(done => app.server.listen(0, '127.0.0.1', done))
   t.after(() => app.close())
   const port = app.server.address().port
@@ -108,22 +108,24 @@ test('production fails closed until distinct DNS hosts and secure cookies are co
   assert.equal(/Domain=/i.test(login.headers['set-cookie'][0]), false)
 })
 
-test('pre-launch serves an empty catalog and lets staff prepare it without opening orders', async t => {
+test('phone-inquiry production accepts newsletter consent while online orders stay closed', async t => {
   const host = 'shop.example.test'
   const adminHost = 'admin.shop.example.test'
-  const f = await fixture(t, { production:true, publicHost:host, adminHost, secureCookies:true })
+  const f = await fixture(t, { production:true, inquiryMode:true, publicHost:host, adminHost, secureCookies:true })
   const catalog = await f.request('/api/catalog', {host})
   assert.deepEqual(catalog.data.products, [])
   assert.equal(catalog.data.settings.demo, false)
   assert.equal(catalog.data.settings.checkoutOpen, false)
   assert.equal(catalog.data.settings.freeShippingThreshold, null)
-  for (const path of ['/api/orders','/api/quote','/api/auth/register','/api/subscribe']) {
+  for (const path of ['/api/orders','/api/quote','/api/auth/register']) {
     const response = await f.request(path, {host,method:'POST',data:{}})
     assert.equal(response.status,503,path)
   }
   assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM orders').get().count,0)
   assert.equal(f.store.db.prepare("SELECT COUNT(*) AS count FROM users WHERE role='customer'").get().count,0)
   assert.equal(f.store.db.prepare('SELECT COUNT(*) AS count FROM subscribers').get().count,0)
+  const subscription = await f.request('/api/subscribe',{host,method:'POST',data:{phone:'09121112233',consent:true}})
+  assert.equal(subscription.status,201)
   const login = await f.request('/api/auth/login', {host:adminHost,method:'POST',data:f.credentials})
   assert.equal(login.status,200)
   const headers = {Cookie:login.headers['set-cookie'][0].split(';')[0], Origin:`https://${adminHost}`}

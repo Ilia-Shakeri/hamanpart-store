@@ -11,7 +11,7 @@ const schema = `
   CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY, title TEXT NOT NULL UNIQUE, icon TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, sku TEXT NOT NULL UNIQUE, brand TEXT NOT NULL,
-    price INTEGER NOT NULL CHECK(price > 0), old_price INTEGER, category_id INTEGER NOT NULL REFERENCES categories(id),
+    price INTEGER NOT NULL CHECK(price > 0), old_price INTEGER, price_mode INTEGER NOT NULL DEFAULT 0 CHECK(price_mode IN (0,1,2)), category_id INTEGER NOT NULL REFERENCES categories(id),
     label TEXT NOT NULL DEFAULT '', visual TEXT NOT NULL, color TEXT NOT NULL,
     description TEXT NOT NULL, stock INTEGER NOT NULL CHECK(stock >= 0), vehicles TEXT NOT NULL
   );
@@ -31,6 +31,10 @@ const schema = `
   CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS orders_created ON orders(created_at DESC);
   CREATE TABLE IF NOT EXISTS subscribers (id INTEGER PRIMARY KEY, phone TEXT NOT NULL UNIQUE, consent_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS articles (
+    id INTEGER PRIMARY KEY, title TEXT NOT NULL, summary TEXT NOT NULL, body TEXT NOT NULL,
+    updated_at TEXT NOT NULL, published_at TEXT
+  );
   CREATE TABLE IF NOT EXISTS order_events (id INTEGER PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), from_status TEXT, to_status TEXT NOT NULL, actor_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL);
 `
 
@@ -68,6 +72,9 @@ export function createStore({ dbPath = process.env.DB_PATH || databasePath(), se
     const schemaVersion = tables.length ? getMeta('schema_version') : undefined
     if (schemaVersion && !['1','2'].includes(schemaVersion)) throw new Error('Unsupported database schema version.')
     db.exec(schema)
+    if (!db.prepare('PRAGMA table_info(products)').all().some(column => column.name === 'price_mode')) {
+      db.exec('ALTER TABLE products ADD COLUMN price_mode INTEGER NOT NULL DEFAULT 0 CHECK(price_mode IN (0,1,2))')
+    }
     if (!schemaVersion) {
       setMeta('schema_version', '2')
       initMeta('receipt_secret', randomBytes(32).toString('hex'))
@@ -97,7 +104,8 @@ export function createStore({ dbPath = process.env.DB_PATH || databasePath(), se
     db.exec('PRAGMA journal_mode=WAL')
   } catch (error) { db.close(); throw error }
   const settings = () => JSON.parse(getMeta('settings'))
-  const product = (row) => row ? { id: row.id, name: row.name, sku: row.sku, brand: row.brand, price: row.price, ...(row.old_price !== null ? { oldPrice: row.old_price } : {}), category: row.category, label: row.label, visual: row.visual, color: row.color, description: row.description, stock: row.stock, vehicles: JSON.parse(row.vehicles) } : null
+  // Mode 2 has no configured price and keeps the legacy positive price constraint.
+  const product = (row) => row ? { id: row.id, name: row.name, sku: row.sku, brand: row.brand, price: row.price_mode === 2 ? null : row.price, priceVisible: row.price_mode === 1, ...(row.old_price !== null ? { oldPrice: row.old_price } : {}), category: row.category, label: row.label, visual: row.visual, color: row.color, description: row.description, stock: row.stock, vehicles: JSON.parse(row.vehicles) } : null
   const productQuery = 'SELECT p.*,c.title AS category FROM products p JOIN categories c ON c.id=p.category_id'
   const catalog = () => ({ products: db.prepare(`${productQuery} ORDER BY p.id`).all().map(product), categories: db.prepare('SELECT c.id,c.title,c.icon,COUNT(p.id) AS count FROM categories c LEFT JOIN products p ON p.category_id=c.id GROUP BY c.id ORDER BY c.id').all(), vehicles, settings: settings() })
   const order = (row) => row ? { id: row.id, customer: JSON.parse(row.customer), items: JSON.parse(row.items), subtotal: row.subtotal, shipping: row.shipping, total: row.total, status: row.status, note: row.note, createdAt: row.created_at, updatedAt: row.updated_at, expiresAt: row.expires_at } : null
@@ -126,7 +134,7 @@ export function createStore({ dbPath = process.env.DB_PATH || databasePath(), se
   }
   const quote = (inputItems) => {
     const items = inputItems.map(({ productId, quantity }) => {
-      const p = db.prepare('SELECT id,name,price,stock FROM products WHERE id=?').get(productId)
+      const p = db.prepare('SELECT id,name,price,stock FROM products WHERE id=? AND price_mode<>2').get(productId)
       if (!p) throw new AppError(400, 'کالا پیدا نشد.')
       if (p.stock < quantity) throw new AppError(409, `موجودی «${p.name}» کافی نیست.`, 'stock_conflict')
       return { productId: p.id, name: p.name, price: p.price, quantity, lineTotal: p.price * quantity }

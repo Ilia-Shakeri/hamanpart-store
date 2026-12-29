@@ -44,7 +44,7 @@
 | --- | --- | --- | --- |
 | GET، HEAD | `/health/live` | همه | `{live:true}` |
 | GET، HEAD | `/health/ready` | همه | `{ready,staticBuilt}`؛ [شرط آمادگی](#سلامت) |
-| GET، HEAD | `/api/catalog` | همه | `{products,categories,vehicles,settings}` |
+| GET، HEAD | `/api/catalog` | همه | `{products,categories,vehicles,articles,settings}`؛ فقط ۲۰ مطلب منتشرشدهٔ آخر |
 | GET | `/api/context` | همه | `{isAdminHost,publicOrigin}`؛ نشانی مدیر برنمی‌گردد |
 | GET | `/api/session` | همه | `{user,isAdminHost}`؛ `user` یا `null` است یا `{id,name,email,role}` |
 | POST | `/api/auth/register` | فروشگاه | `{name,email,password}`؛ ۲۰۱، `{user}` و کوکی. نقش همیشه `customer` است |
@@ -56,6 +56,10 @@
 | GET | `/api/orders/:id` | مدیر، صاحب حساب یا دارندهٔ کلید پیگیری | `{order}`؛ کلید در هدر `X-Receipt-Token`. در غیر این صورت ۴۰۴ |
 | POST | `/api/subscribe` | فروشگاه | `{phone,consent:true}`؛ ۲۰۱، `{ok:true,message}`. ارسال پیام وصل نیست |
 | GET | `/api/admin/overview` | مدیر | `{metrics,orders,pagination,reports,products,categories,demo,settings}` |
+| GET | `/api/admin/subscribers?offset=0` | مدیر | `{subscribers,hasMore}`؛ ۵۰ شماره با زمان ثبت رضایت، بدون کش |
+| GET | `/api/admin/articles?offset=0` | مدیر | `{articles,hasMore}`؛ ۳۰ مطلب شامل پیش‌نویس |
+| POST | `/api/admin/articles` | مدیر | `{title,summary,body,published}`؛ ۲۰۱ و `{ok:true}` |
+| PATCH | `/api/admin/articles/:id` | مدیر | همان فیلدها؛ `published:false` مطلب را پنهان می‌کند |
 | GET | `/api/admin/orders` | مدیر | `{orders,pagination}` |
 | PATCH | `/api/admin/orders/:id` | مدیر | `{status}`؛ `{order}` |
 | POST | `/api/admin/products` | مدیر | کالای کامل بدون شناسه؛ ۲۰۱، `{product}` |
@@ -63,7 +67,9 @@
 | POST | `/api/admin/categories` | مدیر | `{title,icon}`؛ ۲۰۱، `{category}` |
 | PATCH | `/api/admin/settings` | مدیر | [فیلدهای تنظیم](#تنظیمات)؛ `{settings}` |
 
-`GET /api/admin/overview` دیگر آرایهٔ `subscribers` ندارد. شمار اعضای خبرنامه در `metrics.subscribers` است.
+`GET /api/admin/overview` فقط شمار اعضا را در `metrics.subscribers` دارد. شماره‌ها تنها از مسیر جداگانهٔ مدیر خوانده می‌شوند.
+
+در حالت استعلامی پیش‌فرض، `price` و `oldPrice` کالای پنهان در کاتالوگ عمومی هر دو `null` هستند. قیمت قبلی کالا در پایگاه حفظ می‌شود. در پنل، برای ساخت کالا قیمت می‌تواند `null` باشد. ارسال `priceVisible: true` تنها با قیمت معتبر پذیرفته می‌شود. خبرنامه در حالت استعلامی باز است و ثبت سفارش اینترنتی بسته است.
 
 ### فهرست سفارش‌ها
 

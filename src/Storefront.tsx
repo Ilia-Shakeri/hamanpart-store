@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState, type Dispatch, type SetStateAction, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { api, json, normalize } from './api'
+import { api, json } from './api'
 import { Modal } from './Modal'
 import { Mixed } from './Mixed'
 import { ProductImage } from './ProductImage'
@@ -8,7 +8,10 @@ import { Select } from './Select'
 import { ActionButton, CartButton } from './ActionButton'
 import { CheckoutDialog, hasPendingOrder } from './CommerceDialogs'
 import { Icon, Logo, formatPrice, categoryIcon, persianDigits } from './ui'
-import type { CartItem, Catalog, Product, Settings, User } from './types'
+import type { Article, CartItem, Catalog, Product, Settings, User } from './types'
+import { CatalogSearch, found, searchable, searchText } from './CatalogSearch'
+import { InquiryLink } from './InquiryLink'
+import './inquiry.css'
 import { phoneIssue, plainPhone } from './customer-validation'
 import { useFavorites } from './storage'
 import CartDrawer from './CartDrawer'
@@ -20,29 +23,19 @@ export { AccountDialog } from './AccountDialog'
 
 type Props = {catalog: Catalog; cart: CartItem[]; setCart: Dispatch<SetStateAction<CartItem[]>>; user: User | null; onAccount:()=>void; onRefresh:()=>void; notify:(message:string)=>void}
 const guide='راهنمای انتخاب قطعه'
-function information(title:string,{demo,shippingMethod,shippingPolicy,returnsPolicy}:Settings):string[] {
+function information(title:string,{demo,inquiryMode,shippingMethod,shippingPolicy,returnsPolicy}:Settings):string[] {
   const texts:Record<string,string[]>={
-    'درباره ما':['هامان پارت برای انتخاب و خرید لوازم مصرفی خودرو ساخته شده است.',demo?'این نسخه آزمایشی است و نام، قیمت و موجودی کالاها نمونه‌اند.':''],
+    'درباره ما':['هامان پارت برای انتخاب و خرید لوازم مصرفی خودرو ساخته شده است.',demo&&!inquiryMode?'این نسخه آزمایشی است و نام، قیمت و موجودی کالاها نمونه‌اند.':''],
     'تماس با ما':['شماره تماس و نشانی فروشگاه هنوز اعلام نشده است.'],
-    'روش‌های پرداخت':[demo?'در این نسخه آزمایشی وجهی دریافت نمی‌شود و سفارش «در انتظار پرداخت» می‌ماند.':'پرداخت و ثبت سفارش هنوز فعال نیست.'],
-    'ارسال سفارش':shippingMethod||shippingPolicy?[shippingMethod?`روش ارسال: ${shippingMethod}`:'',shippingPolicy||'']:[demo?'روش و زمان ارسال هنوز اعلام نشده و هزینه نمایش‌داده‌شده نمونه است.':'روش و زمان ارسال هنوز اعلام نشده است.'],
+    'روش‌های پرداخت':[inquiryMode?'برای هماهنگی خرید و پرداخت با فروشگاه تماس بگیرید.':demo?'در این نسخه آزمایشی وجهی دریافت نمی‌شود و سفارش «در انتظار پرداخت» می‌ماند.':'پرداخت و ثبت سفارش هنوز فعال نیست.'],
+    'ارسال سفارش':shippingMethod||shippingPolicy?[shippingMethod?`روش ارسال: ${shippingMethod}`:'',shippingPolicy||'']:[inquiryMode?'روش و زمان ارسال را هنگام تماس با فروشگاه هماهنگ کنید.':demo?'روش و زمان ارسال هنوز اعلام نشده و هزینه نمایش‌داده‌شده نمونه است.':'روش و زمان ارسال هنوز اعلام نشده است.'],
     'شرایط بازگشت':[returnsPolicy||'شرایط بازگشت کالا هنوز اعلام نشده است.'],
     [guide]:['نام مدل برای انتخاب قطعه کافی نیست؛ کد فنی قطعه قبلی را با مشخصات کالا و دفترچه خودرو تطبیق دهید.','در سرویس دوره‌ای، برنامه سازنده خودرو را دنبال کنید و تاریخ و کارکرد هر سرویس را یادداشت کنید.'],
   }
   return texts[title].filter(Boolean)
 }
 
-const searchText=(value:string)=>normalize(value.replace(/[\u0640\u064b-\u065f]/g,''))
-const joined=(value:string)=>value.replace(/[^\p{L}\p{N}]+/gu,'')
-/** Text to search for one product. The joined copy finds «10w40» and «برفپاککن»; it leaves out prose, where joining words makes new ones. */
-function searchable(product:Product) {
-  return {text:searchText([product.name,product.brand,product.sku,product.category,product.description,...product.vehicles].join(' ')),codes:[product.name,product.brand,product.sku,product.category].map(value=>joined(searchText(value))).join(' ')}
-}
-function found({text,codes}:ReturnType<typeof searchable>,word:string) {
-  const plain=joined(word)
-  return text.includes(word)||text.includes(plain)||plain.length>3&&codes.includes(plain)
-}
-const reduced=(product:Product)=>(product.oldPrice||0)>product.price
+const reduced=(product:Product)=>product.price!==null&&(product.oldPrice||0)>product.price
 
 function scrollToSection(id:string) {
   const section=document.getElementById(id)
@@ -51,8 +44,11 @@ function scrollToSection(id:string) {
 }
 
 export default function Storefront({catalog,cart,setCart,user,onAccount,onRefresh,notify}:Props) {
-  const {products,settings}=catalog
-  const checkoutOpen=settings.checkoutOpen!==false
+  const {products,settings,articles=[]}=catalog
+  const inquiryMode=settings.inquiryMode===true
+  const checkoutOpen=!inquiryMode&&settings.checkoutOpen!==false
+  const contactPhone=settings.contactPhone || (inquiryMode?'09123273969':'')
+  const [article,setArticle]=useState<Article|null>(null)
   // Only choices that lead to a product are offered.
   const categories=useMemo(()=>catalog.categories.map(item=>({...item,count:products.filter(product=>product.category===item.title).length})).filter(item=>item.count),[catalog.categories,products])
   const vehicles=useMemo(()=>catalog.vehicles.filter(item=>products.some(product=>product.vehicles.includes(item.model))),[catalog.vehicles,products])
@@ -97,7 +93,7 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
     document.addEventListener('keydown',closeOnEscape);document.addEventListener('pointerdown',closeOutside);document.addEventListener('focusin',closeOutside);desktop.addEventListener('change',closeDesktop)
     return()=>{document.removeEventListener('keydown',closeOnEscape);document.removeEventListener('pointerdown',closeOutside);document.removeEventListener('focusin',closeOutside);desktop.removeEventListener('change',closeDesktop)}
   },[menu])
-  useEffect(()=>{if(subscribed)subscribedNote.current?.focus({preventScroll:true})},[subscribed])
+  useLayoutEffect(()=>{if(subscribed)subscribedNote.current?.focus({preventScroll:true})},[subscribed])
   const focusCatalog = () => catalogHeading.current?.focus({preventScroll:true})
   const scrollProducts = () => {setMenu(false);scrollToSection('products')}
   const clearVehicle = () => {setVehicle('');setBrand('');setModel('')}
@@ -113,8 +109,8 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
   const visible = useMemo(() => {
     const words=searchText(query).split(' ').filter(Boolean)
     const result=products.filter(p=>(category===null||p.category===category)&&(!special||reduced(p))&&(!favoritesOnly||favorites.includes(p.id))&&(!vehicle||p.vehicles.includes(vehicle))&&words.every(word=>found(index.get(p.id)!,word)))
-    if(sort==='low')result.sort((a,b)=>a.price-b.price)
-    if(sort==='high')result.sort((a,b)=>b.price-a.price)
+    if(sort==='low')result.sort((a,b)=>(a.price??Infinity)-(b.price??Infinity))
+    if(sort==='high')result.sort((a,b)=>(b.price??-Infinity)-(a.price??-Infinity))
     if(sort==='stock')result.sort((a,b)=>b.stock-a.stock)
     return result
   },[products,index,category,special,favoritesOnly,favorites,vehicle,query,sort])
@@ -125,7 +121,7 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
     toggleFavorite(id)
   }
   const add = (product:Product, amount=1, announce=true) => {
-    if(!Number.isInteger(amount)||amount<1||amount>99)return false
+    if(product.price===null||!Number.isInteger(amount)||amount<1||amount>99)return false
     const count=cart.find(item=>item.productId===product.id)?.quantity||0
     if(!count&&cart.length>=50){notify('سبد حداکثر ۵۰ کالای متفاوت می‌پذیرد. ابتدا یک کالا را حذف کنید.');return false}
     if(count+amount>product.stock){notify('بیش از موجودی کالا نمی‌توان به سبد افزود.');return false}
@@ -148,18 +144,16 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
     catch(failure){flushSync(()=>{setSubscribing(false);setSubscriptionError((failure as Error).message)});phoneInput.current?.focus()}
     finally{setSubscribing(false)}
   }
-  const contact=info==='تماس با ما' && (settings.contactPhone||settings.contactEmail||settings.contactAddress)
-  const status=!checkoutOpen?'پیش از آغاز فروش · ثبت سفارش فعلاً بسته است':settings.demo?'نسخه آزمایشی · ثبت سفارش بدون پرداخت':''
+  const contact=info==='تماس با ما' && (contactPhone||settings.contactEmail||settings.contactAddress)
+  const status=inquiryMode?'برای خرید و هماهنگی ارسال تماس بگیرید.':!checkoutOpen?'پیش از آغاز فروش · ثبت سفارش فعلاً بسته است':settings.demo?'نسخه آزمایشی · ثبت سفارش بدون پرداخت':''
   const accountLabel=user?'حساب کاربری':checkoutOpen?'ورود و ثبت‌نام':'ورود و پیگیری سفارش'
   const openInfo=(title:string)=>()=>setInfo(title)
   return <div className="storefront" dir="rtl">
     {products.length>0&&<a className="skip-link" href="#products" onClick={event=>{event.preventDefault();scrollProducts()}}>رفتن به کالاها</a>}
-    {(status||settings.contactPhone)&&<div className="announcement" role="region" aria-label="وضعیت سفارش"><span>{status}</span>{settings.contactPhone&&<span dir="ltr" className="announcement-left">{persianDigits(settings.contactPhone)}</span>}</div>}
+    {(status||contactPhone)&&<div className="announcement" role="region" aria-label="وضعیت سفارش"><span>{status}</span>{contactPhone&&<a dir="ltr" className="announcement-left" href={`tel:${contactPhone}`}>{persianDigits(contactPhone)}</a>}</div>}
     <header className="main-header"><div className="nav-shell">
       <Logo/>
-      {products.length>0&&<form className="header-search" role="search" aria-label="جست‌وجوی فروشگاه" onSubmit={event=>{event.preventDefault();clearFilters();scrollProducts()}}>
-        <Icon name="search" size={20}/><input type="search" aria-label="جست‌وجو در فروشگاه" placeholder="نام یا کد کالا" value={query} onChange={event=>setQuery(event.target.value)}/><button type="submit">جست‌وجو</button>
-      </form>}
+      {products.length>0&&<CatalogSearch products={products} index={index} query={query} onChange={setQuery} onChoose={product=>{setMenu(false);setDetail(product)}} onSubmit={()=>{clearFilters();scrollProducts()}}/>}
       <div className="nav-actions">
         <button className="icon-btn" onClick={()=>{setMenu(false);onAccount()}} aria-label={accountLabel}><Icon name="user"/><span className="account-copy">{accountLabel}</span></button>
         {checkoutOpen&&<button ref={cartButton} className="cart-button" onClick={()=>{setMenu(false);setCartOpen(true)}} aria-label={`سبد خرید، ${formatPrice(quantity)} کالا`}><Icon name="bag"/><span className="cart-copy">سبد خرید</span>{quantity>0&&<b aria-hidden="true"><CartNumber value={quantity}/></b>}</button>}
@@ -170,6 +164,7 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
         {categories.length>0&&<button onClick={()=>{setMenu(false);scrollToSection('categories')}}>دسته‌بندی‌ها</button>}
         {products.some(reduced)&&<button onClick={()=>{clearFilters();setSpecial(true);setQuery('');scrollProducts()}}>کالاهای تخفیف‌دار</button>}
         <button onClick={()=>{if(menu)menuButton.current?.focus();setInfo(guide);setMenu(false)}}>{guide}</button>
+        {(inquiryMode||articles.length>0)&&<button onClick={()=>{setMenu(false);scrollToSection('news')}}>اخبار و راهنما</button>}
       </nav>
     </div></header>
     <main>
@@ -196,26 +191,30 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
           <div className="catalog-count"><span role="status">{formatPrice(visible.length)} کالا{vehicle&&` برای ${vehicle}`}</span>{vehicle&&<button onClick={()=>{clearVehicle();focusCatalog()}}><Icon name="x" size={15}/>حذف فیلتر خودرو</button>}{special&&<button onClick={()=>{setSpecial(false);focusCatalog()}}><Icon name="x" size={15}/>حذف فیلتر تخفیف</button>}</div>
           <label>مرتب‌سازی <Select label="مرتب‌سازی کالاها" value={sort} onValueChange={setSort} options={[{value:'default',label:'پیشنهاد فروشگاه'},{value:'low',label:'ارزان‌تر'},{value:'high',label:'گران‌تر'},{value:'stock',label:'موجودی بیشتر'}]}/></label>
         </div>
-        <p className="catalog-demo">{settings.demo?'قیمت، موجودی، سازگاری و عکس کالاها نمونه‌اند.':checkoutOpen?'عکس کالاها نمونه است.':'ثبت سفارش هنوز آغاز نشده است؛ عکس کالاها نمونه است.'}</p>
+        <p className="catalog-demo">{inquiryMode?'به دلیل نوسان قیمت، برای استعلام قیمت روز و موجودی تماس بگیرید.':settings.demo?'قیمت، موجودی، سازگاری و عکس کالاها نمونه‌اند.':checkoutOpen?'عکس کالاها نمونه است.':'ثبت سفارش هنوز آغاز نشده است؛ عکس کالاها نمونه است.'}</p>
         <div className="product-grid">{visible.map(product=>{
-          const badge=!product.stock?'ناموجود':product.label==='نمونه'?'':product.label
+          const badge=inquiryMode&&settings.demo?'':!product.stock?'ناموجود':product.label==='نمونه'?'':product.label
           const favorite=favorites.includes(product.id)
           return <article className="product-card" key={product.id}>
             <div className={`product-image bg-${product.color}`}>{badge&&<span className="product-label">{badge}</span>}<button className={favorite?'heart active':'heart'} onClick={event=>toggleCard(product.id,event.currentTarget)} aria-label={`نشان کردن ${product.name}`} aria-pressed={favorite}><Icon name="heart" size={19}/></button><button className="product-visual-button" onClick={()=>setDetail(product)} aria-label={`مشخصات ${product.name}`}><ProductImage product={product}/></button></div>
-            <div className="product-info"><small>{product.brand} · <bdi dir="ltr" className={product.sku.length>18?undefined:'code'}>{product.sku}</bdi></small><h3><button className="product-title" onClick={()=>setDetail(product)}><Mixed text={product.name}/></button></h3><div className="price-row"><p>{reduced(product)&&<del>{formatPrice(product.oldPrice!)} تومان</del>}<strong>{formatPrice(product.price)} <small>تومان</small></strong></p>{checkoutOpen&&<CartButton disabled={!product.stock} onAdd={()=>add(product)} aria-label={`افزودن به سبد، ${product.name}`}><Icon name="cart" size={18}/><span>افزودن به سبد</span></CartButton>}</div></div>
+            <div className="product-info"><small>{product.brand} · <bdi dir="ltr" className={product.sku.length>18?undefined:'code'}>{product.sku}</bdi></small><h3><button className="product-title" onClick={()=>setDetail(product)}><Mixed text={product.name}/></button></h3><div className="price-row">{product.price!==null&&<p>{reduced(product)&&<del>{formatPrice(product.oldPrice!)} تومان</del>}<strong>{formatPrice(product.price)} <small>تومان</small></strong></p>}{inquiryMode&&<InquiryLink phone={contactPhone}/>}{checkoutOpen&&product.price!==null&&<CartButton disabled={!product.stock} onAdd={()=>add(product)} aria-label={`افزودن به سبد، ${product.name}`}><Icon name="cart" size={18}/><span>افزودن به سبد</span></CartButton>}</div></div>
           </article>
         })}{!visible.length&&<div className="empty-products"><p>{favoritesOnly&&!favorites.length?'هنوز کالایی نشان نکرده‌اید؛ برای نشان کردن، قلب روی عکس کالا را بزنید.':'کالایی با این انتخاب پیدا نشد.'}</p><button onClick={reset}>نمایش همه کالاها</button></div>}</div>
       </div></section>}
+      {(inquiryMode||articles.length>0)&&<section className="section shop-news" id="news"><div className="section-heading"><h2 tabIndex={-1}>اخبار و راهنمای خودرو</h2></div>
+        {articles.length?<div className="shop-news-grid">{articles.map(item=><article key={item.id}><h3><button type="button" onClick={()=>setArticle(item)}><Mixed text={item.title}/></button></h3>{item.summary&&<p><Mixed text={item.summary}/></p>}</article>)}</div>:<p>راهنما و خبرهای تازه در این بخش منتشر می‌شوند.</p>}
+      </section>}
     </main>
     <footer><div className="footer-main section">
-      <div className="footer-brand"><Logo light/></div>
+      <div className="footer-brand"><Logo light/>{contactPhone&&<a className="footer-contact" href={`tel:${contactPhone}`} dir="ltr">{persianDigits(contactPhone)}</a>}</div>
       <div><strong>فروشگاه</strong>{['درباره ما','تماس با ما'].map(title=><button key={title} onClick={openInfo(title)}>{title}</button>)}</div>
       <div><strong>راهنمای خرید</strong>{['روش‌های پرداخت','ارسال سفارش','شرایط بازگشت'].map(title=><button key={title} onClick={openInfo(title)}>{title}</button>)}</div>
-      {checkoutOpen&&<div className="newsletter"><strong>خبرهای فروشگاه</strong>{subscribed?<p ref={subscribedNote} role="status" tabIndex={-1}>شماره شما ثبت شد؛ ارسال پیامک هنوز فعال نیست.</p>:<><p>شماره شما برای خبرهای آینده ثبت می‌شود؛ ارسال پیامک هنوز فعال نیست.</p><form onSubmit={subscribe}><label className="newsletter-phone"><input ref={phoneInput} type="tel" dir="ltr" value={phone} readOnly={subscribing} required onChange={e=>{setPhone(e.target.value);if(subscriptionError)setSubscriptionError(phoneIssue(e.target.value))}} onBlur={()=>{if(phone)setSubscriptionError(phoneIssue(phone))}} aria-invalid={Boolean(subscriptionError)||undefined} aria-describedby={subscriptionError?'newsletter-error':undefined} placeholder="۰۹۱۲۳۴۵۶۷۸۹" autoComplete="tel" aria-label="موبایل خبرنامه" maxLength={30}/><ActionButton pending={subscribing} pendingLabel="ثبت…" disabled={!consent} aria-label="ثبت شماره خبرنامه">ثبت</ActionButton></label><label className="consent"><input type="checkbox" disabled={subscribing} checked={consent} onChange={e=>setConsent(e.target.checked)} required/>با ثبت شماره برای خبرهای فروشگاه موافقم.</label>{subscriptionError&&<p className="form-error" id="newsletter-error" role="alert">{subscriptionError}</p>}</form></>}</div>}
+      {(settings.newsletterOpen??checkoutOpen)&&<div className="newsletter"><strong>خبرهای فروشگاه</strong>{subscribed?<p ref={subscribedNote} role="status" tabIndex={-1}>شماره شما ثبت شد؛ ارسال پیامک هنوز فعال نیست.</p>:<><p>شماره شما برای خبرهای آینده ثبت می‌شود؛ ارسال پیامک هنوز فعال نیست.</p><form onSubmit={subscribe}><label className="newsletter-phone"><input ref={phoneInput} type="tel" dir="ltr" value={phone} readOnly={subscribing} required onChange={e=>{setPhone(e.target.value);if(subscriptionError)setSubscriptionError(phoneIssue(e.target.value))}} onBlur={()=>{if(phone)setSubscriptionError(phoneIssue(phone))}} aria-invalid={Boolean(subscriptionError)||undefined} aria-describedby={subscriptionError?'newsletter-error':undefined} placeholder="۰۹۱۲۳۴۵۶۷۸۹" autoComplete="tel" aria-label="موبایل خبرنامه" maxLength={30}/><ActionButton pending={subscribing} pendingLabel="ثبت…" disabled={!consent} aria-label="ثبت شماره خبرنامه">ثبت</ActionButton></label><label className="consent"><input type="checkbox" disabled={subscribing} checked={consent} onChange={e=>setConsent(e.target.checked)} required/>با ثبت شماره برای خبرهای فروشگاه موافقم.</label>{subscriptionError&&<p className="form-error" id="newsletter-error" role="alert">{subscriptionError}</p>}</form></>}</div>}
     </div><div className="footer-bottom section">© {new Date().toLocaleDateString('fa-IR',{year:'numeric'})} هامان پارت</div></footer>
     {checkoutOpen&&<CartDrawer open={cartOpen} items={cart} products={products} settings={settings} setCart={setCart} pendingOrder={pendingOrder} onClose={()=>setCartOpen(false)} onBrowse={scrollProducts} onCheckout={startCheckout} onRecover={startCheckout} onInspect={setDetail}/>}
     {checkoutOpen&&checkoutItems&&<CheckoutDialog returnFocusRef={cartButton} demo={settings.demo} products={products} items={checkoutItems} user={user} onClose={closeCheckout} onConflict={onRefresh} onCart={()=>{closeCheckout();setCartOpen(true)}} onAccount={onAccount} onComplete={submitted=>{ordered.current=true;setPendingOrder(hasPendingOrder());setCart(current=>current.map(item=>({...item,quantity:item.quantity-(submitted.find(ordered=>ordered.productId===item.productId)?.quantity||0)})).filter(item=>item.quantity>0));onRefresh()}}/>}
-    {detail&&<ProductDetail key={detail.id} product={detail} checkoutOpen={checkoutOpen} demo={settings.demo} inCart={cart.find(item=>item.productId===detail.id)?.quantity||0} cartFull={cart.length>=50&&!cart.some(item=>item.productId===detail.id)} saved={favorites.includes(detail.id)} onFavorite={()=>toggleFavorite(detail.id)} onAdd={amount=>add(detail,amount,false)} onClose={()=>setDetail(null)} onCart={()=>setCartOpen(true)} returnFocusRef={catalogHeading}/>}
-    {info&&<Modal title={info} onClose={()=>setInfo('')}><div className="info-copy">{contact?<>{settings.contactPhone&&<p>شماره تماس <a dir="ltr" href={`tel:${settings.contactPhone}`}>{persianDigits(settings.contactPhone)}</a></p>}{settings.contactEmail&&<p>ایمیل <a dir="ltr" href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a></p>}{settings.contactAddress&&<p>{settings.contactAddress}</p>}</>:information(info,settings).map(text=><p key={text}>{text}</p>)}</div></Modal>}
+    {detail&&<ProductDetail key={detail.id} product={detail} checkoutOpen={checkoutOpen} demo={settings.demo&&!inquiryMode} inquiryPhone={inquiryMode?contactPhone:undefined} inCart={cart.find(item=>item.productId===detail.id)?.quantity||0} cartFull={cart.length>=50&&!cart.some(item=>item.productId===detail.id)} saved={favorites.includes(detail.id)} onFavorite={()=>toggleFavorite(detail.id)} onAdd={amount=>add(detail,amount,false)} onClose={()=>setDetail(null)} onCart={()=>setCartOpen(true)} returnFocusRef={catalogHeading}/>}
+    {article&&<Modal title={article.title} onClose={()=>setArticle(null)}><div className="info-copy news-body"><Mixed text={article.body}/></div></Modal>}
+    {info&&<Modal title={info} onClose={()=>setInfo('')}><div className="info-copy">{contact?<>{contactPhone&&<p>شماره تماس <a dir="ltr" href={`tel:${contactPhone}`}>{persianDigits(contactPhone)}</a></p>}{settings.contactEmail&&<p>ایمیل <a dir="ltr" href={`mailto:${settings.contactEmail}`}>{settings.contactEmail}</a></p>}{settings.contactAddress&&<p>{settings.contactAddress}</p>}</>:information(info,settings).map(text=><p key={text}>{text}</p>)}</div></Modal>}
   </div>
 }

@@ -9,7 +9,7 @@ vi.mock('../../src/api', async () => ({ ...await vi.importActual('../../src/api'
 vi.mock('../../src/ProductImage', () => ({ ProductImage: () => <span /> }))
 const mocked = vi.mocked(api)
 const admin = { id: 1, name: 'مدیر', email: 'manager@example.test', role: 'admin' as const }
-const product: Product = { id: 1, name: 'روغن اصلی', sku: 'OIL-1', brand: 'برند', price: 100000, oldPrice: null, category: 'روغن', label: '', visual: 'oil', color: 'amber', description: 'شرح کامل کالای فروشگاه', stock: 10, vehicles: ['پژو'] }
+const product = { id: 1, name: 'روغن اصلی', sku: 'OIL-1', brand: 'برند', price: 100000, oldPrice: null, priceVisible: false, category: 'روغن', label: '', visual: 'oil', color: 'amber', description: 'شرح کامل کالای فروشگاه', stock: 10, vehicles: ['پژو'] } satisfies Product
 const order: Order = { id: 'AK-TEST-0001', customer: { name: 'مشتری', email: 'buyer@example.test', phone: '09121234567', address: 'نشانی کامل مشتری', postalCode: '1234567890' }, items: [{ productId: 1, name: product.name, price: product.price, quantity: 1, lineTotal: product.price }], subtotal: product.price, shipping: 0, total: product.price, status: 'pending_payment', createdAt: '2026-11-10T08:00:00Z', expiresAt: '2026-11-11T08:00:00Z' }
 const pagination = { total: 1, limit: 50, offset: 0, hasMore: false }
 const overview = { products: [product, { ...product, id: 2, sku: 'FLT-1', name: 'فیلتر روغن ویژه', category: 'فیلتر' }], categories: [{ id: 1, title: 'روغن', icon: 'oil', count: 1 }, { id: 2, title: 'فیلتر', icon: 'filter', count: 1 }], orders: [order], pagination, metrics: { revenue: 0, orders: 1, lowStock: 0, customers: 1, subscribers: 0 }, reports: { byStatus: [{ status: 'pending_payment', count: 1, total: order.total }], byDay: [] } }
@@ -391,7 +391,6 @@ describe('product numbers', () => {
 
   it.each([
     ['قیمت فروش (تومان)', 'رایگان', 'قیمت فروش را فقط با رقم وارد کنید.'],
-    ['قیمت فروش (تومان)', '', 'قیمت فروش را وارد کنید.'],
     ['قیمت فروش (تومان)', '۰', 'قیمت فروش باید از ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰ تومان باشد.'],
     ['قیمت پیش از تخفیف (تومان، اختیاری)', '۹۹٬۹۹۹', 'قیمت پیش از تخفیف نباید کمتر از قیمت فروش باشد.'],
     ['موجودی قابل فروش', '-۳', 'موجودی را فقط با رقم وارد کنید.'],
@@ -413,6 +412,18 @@ describe('product numbers', () => {
   it('uses fields that scrolling cannot change', async () => {
     await editProduct()
     expect(document.querySelector('input[type=number]')).toBeNull()
+  })
+
+  it('lets the manager clear a hidden price and requires a price before publication', async () => {
+    await editProduct()
+    type('قیمت فروش (تومان)', '')
+    fireEvent.click(screen.getByLabelText('نمایش قیمت در فروشگاه'))
+    save('قیمت فروش (تومان)')
+    expect(await screen.findByText('ابتدا قیمت فروش را وارد کنید.')).toBeTruthy()
+    expect(bodies('/admin/products/1')).toEqual([])
+    fireEvent.click(screen.getByLabelText('نمایش قیمت در فروشگاه'))
+    save('قیمت فروش (تومان)')
+    await waitFor(() => expect(bodies('/admin/products/1')).toEqual([{price: null}]))
   })
 })
 

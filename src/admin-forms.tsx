@@ -132,7 +132,7 @@ export function LaunchSettingsForm({ settings, busy, result, dirty, asking, onKe
 }
 
 const productRules = {
-  price: { name: 'قیمت فروش', min: 1, max: 1000000000, unit: 'تومان' },
+  price: { name: 'قیمت فروش', min: 1, max: 1000000000, unit: 'تومان', optional: true },
   oldPrice: { name: 'قیمت پیش از تخفیف', min: 1, max: 1000000000, unit: 'تومان', optional: true },
   stock: { name: 'موجودی', min: 0, max: 1000000, unit: 'عدد' },
 } satisfies Record<string, NumberRule>
@@ -145,12 +145,13 @@ export function ProductForm({ product, note, categories, busy, result, dirty, as
   const [modelsFailed, setModelsFailed] = useState(false)
   const [initial] = useState(() => ({
     name: product?.name || '', sku: product?.sku || '', brand: product?.brand || '',
-    price: product ? formatPrice(product.price) : '', oldPrice: product?.oldPrice ? formatPrice(product.oldPrice) : '',
+    price: product?.price != null ? formatPrice(product.price) : '', oldPrice: product?.oldPrice ? formatPrice(product.oldPrice) : '',
     stock: formatPrice(product?.stock ?? 0), category: product?.category || categories[0]?.title || '',
     label: product?.label || '', visual: product?.visual || 'oil', color: product?.color || 'amber',
     description: product?.description || '',
   }))
   const [form, setForm] = useState(initial)
+  const [priceVisible, setPriceVisible] = useState(product?.priceVisible ?? false)
   const [vehicles, setVehicles] = useState(product?.vehicles || [])
   const { form: node, attempted, reject } = useProblems()
   const loadModels = () => { setModelsFailed(false); return api<Catalog>('/catalog').then(catalog => catalog.vehicles.map(vehicle => vehicle.model)) }
@@ -161,18 +162,21 @@ export function ProductForm({ product, note, categories, busy, result, dirty, as
   }, [])
   useEffect(() => { if (result?.stock !== undefined) attend(node.current?.querySelector<HTMLElement>('[name=stock]')) }, [result])
   const set = (key: keyof typeof form) => (value: string) => setForm(current => ({ ...current, [key]: value }))
-  const problemWith = (key: ProductNumber) => numberProblem(form[key], productRules[key]) || (key === 'oldPrice' && plain(form.oldPrice) && Number(plain(form.oldPrice)) < Number(plain(form.price)) ? 'قیمت پیش از تخفیف نباید کمتر از قیمت فروش باشد.' : '')
+  const problemWith = (key: ProductNumber) => {
+    if (key === 'price' && !plain(form.price) && (priceVisible || plain(form.oldPrice))) return 'ابتدا قیمت فروش را وارد کنید.'
+    return numberProblem(form[key], productRules[key]) || (key === 'oldPrice' && plain(form.oldPrice) && Number(plain(form.oldPrice)) < Number(plain(form.price)) ? 'قیمت پیش از تخفیف نباید کمتر از قیمت فروش باشد.' : '')
+  }
   const problem = (key: ProductNumber) => attempted ? problemWith(key) : ''
   const same = (key: keyof typeof form) => key in productRules ? plain(form[key]) === plain(initial[key]) : form[key] === initial[key]
   const sameVehicles = [...vehicles].sort().join('|') === [...(product?.vehicles || [])].sort().join('|')
-  useDirty(dirty, !sameVehicles || (Object.keys(form) as (keyof typeof form)[]).some(key => !same(key)))
+  useDirty(dirty, !sameVehicles || priceVisible !== (product?.priceVisible ?? false) || (Object.keys(form) as (keyof typeof form)[]).some(key => !same(key)))
   const options = [...(models || []), ...(product?.vehicles || []).filter(model => !models?.includes(model))]
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (busy) return
     if ((['price', 'oldPrice', 'stock'] as const).some(problemWith)) return reject()
     onSave({ ...form, name: form.name.trim(), sku: form.sku.trim(), brand: form.brand.trim(),
-      description: form.description.trim(), label: form.label.trim(), price: Number(plain(form.price)),
+      description: form.description.trim(), label: form.label.trim(), price: optionalNumber(form.price), priceVisible,
       oldPrice: optionalNumber(form.oldPrice), stock: Number(plain(form.stock)),
       vehicles: sameVehicles && product ? product.vehicles : vehicles,
     })
@@ -187,8 +191,9 @@ export function ProductForm({ product, note, categories, busy, result, dirty, as
       <label>کد کالا (SKU)<input required minLength={2} maxLength={64} value={form.sku} onChange={e => set('sku')(e.target.value)} placeholder="مثلاً FLT-SRK-206-A" dir="ltr" /></label>
       <label>برند<input required minLength={2} maxLength={80} value={form.brand} onChange={e => set('brand')(e.target.value)} placeholder="مثلاً سرکان" /></label>
       <label>دسته‌بندی<Select label="دسته‌بندی کالا" required disabled={busy} value={form.category} onValueChange={set('category')} options={categories.map(category => ({value:category.title,label:category.title}))} /></label>
-      <NumberField label="قیمت فروش (تومان)" placeholder="مثلاً ۲۴۵٬۰۰۰" {...number('price')} />
+      <NumberField label="قیمت فروش (تومان)" optional placeholder="اختیاری" {...number('price')} />
       <NumberField label="قیمت پیش از تخفیف (تومان، اختیاری)" optional {...number('oldPrice')} />
+      <label className="admin-price-visibility"><input type="checkbox" checked={priceVisible} onChange={event => setPriceVisible(event.target.checked)} />نمایش قیمت در فروشگاه</label>
       <NumberField label="موجودی قابل فروش" {...number('stock')} problem={problem('stock') || (result?.stock === undefined ? '' : `موجودی این کالا هنگام ویرایش به ${formatPrice(result.stock)} عدد تغییر کرد؛ مقدار درست را وارد و دوباره ذخیره کنید.`)} />
       <label>برچسب کوتاه (اختیاری)<input maxLength={30} value={form.label} onChange={e => set('label')(e.target.value)} placeholder="مثلاً بسته ۴ عددی" /></label>
       <label>تصویر نمایشی<Select label="تصویر نمایشی" value={form.visual} disabled={busy} onValueChange={set('visual')} options={[{value:'oil',label:'روغن موتور'},{value:'filter',label:'فیلتر'},{value:'brake',label:'لنت و ترمز'},{value:'coolant',label:'ضدیخ'},{value:'spark',label:'شمع'},{value:'wiper',label:'برف‌پاک‌کن'},{value:'spray',label:'پاک‌کننده'}]} /></label>

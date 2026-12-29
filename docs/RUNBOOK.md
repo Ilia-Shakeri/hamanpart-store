@@ -48,6 +48,7 @@
 | `ADMIN_HOST` | `localhost` | نام میزبان جدای مدیر. در استقرار لازم است |
 | `DB_PATH` | `server/data/store.sqlite` | مسیر پایگاه؛ برای سرور و فرمان‌های `admin`، `backup` و `demo` یکسان باشد |
 | `NODE_ENV` | خالی | در استقرار `production` |
+| `INQUIRY_MODE` | `true` | فروش تلفنی و خبرنامه؛ برای تمرین خرید اینترنتی در محیط محلی جدا، `false` |
 | `SECURE_COOKIES` | `false` | زیر HTTPS مقدار `true`. در استقرار لازم است |
 | `TRUST_PROXY` | `false` | فقط پشت یک پراکسی روی همان میزبان، `true` |
 | `ALLOWED_ORIGINS` | خالی | مبدأهای اضافهٔ فروشگاه با ویرگول؛ مثل `https://shop.example.test`. مقدار ناقص، `null` یا `*` شروع را متوقف می‌کند |

@@ -14,7 +14,7 @@ const customer = { name: 'خریدار آزمون', email: 'buyer@example.test',
 const orderInput = (items = [{ productId: 1, quantity: 1 }], extra = {}) => ({ items, customer, note: '', idempotencyKey: randomUUID(), ...extra })
 
 async function fixture(t, options = {}) {
-  const app = createApp({ dbPath: ':memory:', logger: { error() {} }, ...options })
+  const app = createApp({ dbPath: ':memory:', inquiryMode: false, logger: { error() {} }, ...options })
   await new Promise((done) => app.server.listen(0, '127.0.0.1', done))
   const base = `http://127.0.0.1:${app.server.address().port}`
   let closed = false
@@ -83,6 +83,53 @@ test('development readiness supports the API before a site build exists', async 
   const ready = await c.request('/health/ready')
   assert.equal(ready.status,200)
   assert.deepEqual(ready.data,{ready:true,staticBuilt:false})
+})
+
+test('inquiry catalog keeps prices private unless published and accepts stock without a price', async t => {
+  const f = await fixture(t, { inquiryMode: true })
+  const publicClient = f.client()
+  const admin = await f.admin()
+  const catalog = await publicClient.request('/api/catalog')
+  assert.equal(catalog.data.settings.contactPhone, '09123273969')
+  assert.equal(catalog.data.settings.checkoutOpen, false)
+  assert.ok(catalog.data.products.every(({ price, oldPrice }) => price === null && oldPrice === null))
+  const { id, ...template } = f.store.catalog().products[0]
+  const created = await admin.request('/api/admin/products', { method: 'POST', data: { ...template, sku: 'NO-PRICE-2026', price: null, oldPrice: null } })
+  assert.equal(created.status, 201)
+  assert.equal(created.data.product.price, null)
+  const path = `/api/admin/products/${id}`
+  const update = await admin.request(path, { method: 'PATCH', data: { price: 250000, oldPrice: null, priceVisible: true } })
+  assert.equal(update.status, 200)
+  assert.equal((await publicClient.request('/api/catalog')).data.products.find(item => item.id === id).price, 250000)
+  assert.equal((await admin.request(path, { method: 'PATCH', data: { priceVisible: false } })).status, 200)
+  assert.equal((await publicClient.request('/api/catalog')).data.products.find(item => item.id === id).price, null)
+  assert.equal(f.store.catalog().products.find(item => item.id === id).price, 250000)
+  assert.equal((await publicClient.request('/api/quote', { method: 'POST', data: { items: [{ productId: id, quantity: 1 }] } })).status, 503)
+})
+
+test('inquiry newsletter is private and articles only enter the public catalog when published', async t => {
+  const f = await fixture(t, { inquiryMode: true })
+  const publicClient = f.client()
+  const admin = await f.admin()
+  const subscribe = phone => publicClient.request('/api/subscribe', { method: 'POST', data: { phone, consent: true } })
+  assert.equal((await subscribe('۰۹۱۲۱۱۱۲۲۳۳')).status, 201)
+  assert.equal((await subscribe('+989121112233')).status, 201)
+  for (const path of ['/api/admin/subscribers', '/api/admin/articles']) {
+    assert.equal((await publicClient.request(path)).status, 404)
+    assert.equal((await f.client('', `localhost:${f.server.address().port}`).request(path)).status, 401)
+  }
+  const list = await admin.request('/api/admin/subscribers')
+  assert.equal(list.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(list.data.subscribers.map(row => row.phone), ['09121112233'])
+  const article = { title: 'چک کردن کد فنی قطعه', summary: 'راهنمای خرید', body: 'پیش از خرید کد قطعه را با دفترچه خودرو مقایسه کنید.', published: false }
+  assert.equal((await admin.request('/api/admin/articles', {method:'POST',data:article})).status, 201)
+  assert.deepEqual((await publicClient.request('/api/catalog')).data.articles, [])
+  const { id } = (await admin.request('/api/admin/articles')).data.articles[0]
+  const update = published => admin.request(`/api/admin/articles/${id}`, {method:'PATCH',data:{...article,published}})
+  assert.equal((await update(true)).status, 200)
+  assert.equal((await publicClient.request('/api/catalog')).data.articles[0].title, article.title)
+  assert.equal((await update(false)).status, 200)
+  assert.deepEqual((await publicClient.request('/api/catalog')).data.articles, [])
 })
 
 test('quote rejects bad quantities and uses database prices with merged duplicate lines', async (t) => {
@@ -543,7 +590,7 @@ test('schema one migrates on reopen and startup releases an old reservation once
   await second.close()
   const third = await fixture(t, { dbPath })
   opened.push(third)
-  assert.deepEqual((await third.client().request('/api/catalog')).data.settings, { ...settings, storeName: 'هامان پارت', checkoutOpen:true })
+  assert.deepEqual((await third.client().request('/api/catalog')).data.settings, { ...settings, storeName: 'هامان پارت', checkoutOpen:true, inquiryMode:false, newsletterOpen:true })
   assert.equal(third.store.catalog().products[0].stock, before)
   assert.equal(third.store.db.prepare('SELECT COUNT(*) AS n FROM order_events WHERE order_id=?').get(created.data.order.id).n, 2)
 })

@@ -8,12 +8,13 @@ import { Mixed } from './Mixed'
 import { Modal } from './Modal'
 import { LoadingCar } from './LoadingCar'
 import { ProductImage } from './ProductImage'
+import { AdminArticles, AdminSubscribers } from './AdminPublishing'
 import { Select } from './Select'
 import { formatPrice, Icon, Logo, categoryIcon, type IconName } from './ui'
 import { statusLabels, type Order, type Overview, type Product, type User, type Settings } from './types'
 import './admin.css'
 
-type Tab = 'dashboard' | 'orders' | 'products' | 'categories' | 'reports' | 'settings'
+type Tab = 'dashboard' | 'orders' | 'products' | 'categories' | 'reports' | 'settings' | 'articles' | 'subscribers'
 type OrderPage = { orders: Order[]; pagination: { total: number; limit: number; offset: number; hasMore: boolean } }
 type AdminOverview = Overview & OrderPage & { demo?: boolean; settings?: Settings; metrics: Overview['metrics'] & { subscribers: number }; reports: { byStatus: { status: string; count: number; total: number }[]; byDay: { date: string; count: number; total: number }[] } }
 /** Where the answer to a write is shown: on the page, or inside the form that sent it. */
@@ -22,6 +23,7 @@ const tabs: { id: Tab; title: string; icon: IconName }[] = [
   { id: 'dashboard', title: 'داشبورد', icon: 'dashboard' }, { id: 'orders', title: 'سفارش‌ها', icon: 'orders' },
   { id: 'products', title: 'کالاها', icon: 'box' }, { id: 'categories', title: 'دسته‌بندی‌ها', icon: 'filter' },
   { id: 'reports', title: 'گزارش فروش', icon: 'chart' }, { id: 'settings', title: 'راه‌اندازی فروشگاه', icon: 'store' },
+  { id: 'articles', title: 'اخبار و راهنما', icon: 'orders' }, { id: 'subscribers', title: 'اعضای خبرنامه', icon: 'user' },
 ]
 /** The section named by the address, or null when the hash belongs to something else. */
 const addressTab = () => window.location.hash.length < 2 ? 'dashboard' : tabs.find(({ id }) => `#${id}` === window.location.hash)?.id ?? null
@@ -90,6 +92,7 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
     if (cause instanceof ApiError && cause.status === 401) { setExpired(true); setError(signedOut); setSelectedOrder(null); return signedOut }
     return cause instanceof Error ? cause.message : fallback
   }, [])
+  const expirePublishing = useCallback(() => { setExpired(true); setError(signedOut) }, [])
 
   const refresh = useCallback(async () => {
     const id = ++requestId.current
@@ -359,7 +362,7 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
 
         {active === 'products' && <section className="orders-panel products-admin" aria-label="فهرست کالاها"><div className="panel-heading"><span>{formatPrice(filteredProducts.length)} کالا</span></div>
           {products.length > 0 && <div className="admin-toolbar"><label className="admin-search">جست‌وجوی کالا<input type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="نام، برند یا کد کالا" /></label><label>دسته کالا<Select label="دسته کالا" value={productCategory} onValueChange={setProductCategory} options={[{value:'all',label:'همه دسته‌ها'},...categories.map(category => ({value:category.title,label:category.title}))]} /></label><label>موجودی<Select label="موجودی" value={productStock} onValueChange={setProductStock} options={[{value:'all',label:'همه کالاها'},{value:'low',label:`${formatPrice(lowStockLimit)} عدد یا کمتر`},{value:'out',label:'ناموجود'}]} /></label></div>}
-          <div className="admin-product-grid">{filteredProducts.map(product => <div key={product.id}><div className={`admin-product-image bg-${product.color}`}><ProductImage product={product} /></div><p><small>{product.brand} · {product.category}</small><strong><Mixed text={product.name} /></strong><span>{formatPrice(product.price)} تومان · {product.stock > 0 ? <>موجودی: {formatPrice(product.stock)}{product.stock <= lowStockLimit && <> <i className="status status-pending_payment">رو به اتمام</i></>}</> : <i className="status status-cancelled">ناموجود</i>}</span><bdi className="admin-sku" dir="ltr">{product.sku}</bdi></p><button aria-label={`ویرایش ${product.name}`} onClick={() => openProduct(product)}>ویرایش</button></div>)}</div>{!filteredProducts.length && <p className="admin-empty">{products.length ? 'کالایی با این مشخصات پیدا نشد.' : 'هنوز کالایی ندارید؛ نخستین کالا را اضافه کنید.'}</p>}</section>}
+          <div className="admin-product-grid">{filteredProducts.map(product => <div key={product.id}><div className={`admin-product-image bg-${product.color}`}><ProductImage product={product} /></div><p><small>{product.brand} · {product.category}</small><strong><Mixed text={product.name} /></strong><span>{product.price === null ? 'بدون قیمت' : `${formatPrice(product.price)} تومان${product.priceVisible === false ? ' (پنهان)' : ''}`} · {product.stock > 0 ? <>موجودی: {formatPrice(product.stock)}{product.stock <= lowStockLimit && <> <i className="status status-pending_payment">رو به اتمام</i></>}</> : <i className="status status-cancelled">ناموجود</i>}</span><bdi className="admin-sku" dir="ltr">{product.sku}</bdi></p><button aria-label={`ویرایش ${product.name}`} onClick={() => openProduct(product)}>ویرایش</button></div>)}</div>{!filteredProducts.length && <p className="admin-empty">{products.length ? 'کالایی با این مشخصات پیدا نشد.' : 'هنوز کالایی ندارید؛ نخستین کالا را اضافه کنید.'}</p>}</section>}
 
         {active === 'categories' && <section className="orders-panel" aria-label="فهرست دسته‌ها"><div className="panel-heading"><span>{formatPrice(categories.length)} دسته</span><button onClick={() => openCategory()}><Icon name="plus" size={18} /> دسته تازه</button></div>{categories.length > 0 ? <div className="admin-category-grid">{categories.map(category => <article key={category.id}><span className="category-symbol"><Icon name={categoryIcon(category.icon)} size={27} /></span><div><h2>{category.title}</h2><p>{formatPrice(category.count)} کالا</p></div><button onClick={() => showProducts(category.title, 'all')} aria-label={`مشاهده کالاهای ${category.title}`}>مشاهده</button></article>)}</div> : <p className="admin-empty">نخستین دسته کالا را بسازید.</p>}</section>}
 
@@ -370,6 +373,8 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
           <p className="admin-hint admin-report-note">مشترکان خبرنامه: {formatPrice(overview.metrics.subscribers)} نفر</p>
         </section>}
 
+        {active === 'articles' && <AdminArticles onExpired={expirePublishing} />}
+        {active === 'subscribers' && <AdminSubscribers onExpired={expirePublishing} />}
         {active === 'settings' && <section className="orders-panel" aria-label="مشخصات فروشگاه"><div className="admin-setup"><h2>درگاه پرداخت</h2><p>{closed?'درگاه هنوز متصل نیست؛ پس از اتصال و آزمون آن، فروش باز می‌شود.':'درگاه متصل نیست؛ دریافت وجه هر سفارش را در جزئیات آن تأیید کنید.'}</p></div>{overview.settings&&<LaunchSettingsForm settings={overview.settings} busy={busy} result={answerIn('settings')} dirty={settingsDirty} {...question} asking={productModal||categoryModal?null:leaving} onSave={saveSettings}/>}</section>}
       </>}
     </main>

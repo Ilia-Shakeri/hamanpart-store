@@ -96,7 +96,7 @@ test('the server entry answers health checks, reports a busy port and stops clea
 })
 
 test('closing drops an unfinished request after the grace period', { timeout: 10000 }, async t => {
-  const app = createApp({ dbPath: ':memory:', logger: { error() {} }, shutdownGraceMs: 20 })
+  const app = createApp({ dbPath: ':memory:', inquiryMode: false, logger: { error() {} }, shutdownGraceMs: 20 })
   app.server.listen(0, '127.0.0.1')
   await once(app.server, 'listening')
   const socket = connect(app.server.address().port, '127.0.0.1')

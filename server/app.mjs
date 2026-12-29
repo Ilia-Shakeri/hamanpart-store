@@ -48,7 +48,7 @@ function body(req) {
   })
 }
 
-export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shutdownGraceMs = 5000, distPath = resolve(root,'dist'), allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(','), production = process.env.NODE_ENV === 'production', trustProxy = process.env.TRUST_PROXY === 'true', secureCookies = process.env.SECURE_COOKIES === 'true', publicHost = process.env.PUBLIC_HOST, adminHost = process.env.ADMIN_HOST, logger = console } = {}) {
+export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shutdownGraceMs = 5000, distPath = resolve(root,'dist'), allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(','), production = process.env.NODE_ENV === 'production', inquiryMode = process.env.INQUIRY_MODE !== 'false', trustProxy = process.env.TRUST_PROXY === 'true', secureCookies = process.env.SECURE_COOKIES === 'true', publicHost = process.env.PUBLIC_HOST, adminHost = process.env.ADMIN_HOST, logger = console } = {}) {
   const hostBoundary = createHostBoundary({ publicHost,adminHost,production,secureCookies })
   const originAllowlist = new Set([...allowedOrigins.map((value) => value.trim()).filter(Boolean).map(webOrigin),...(!production ? allowedLocalOrigins : [])])
   if (production && seed) throw new Error('Production cannot seed a demo catalog.')
@@ -59,8 +59,12 @@ export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shut
   }
   store.db.function('fold',{deterministic:true},valid.fold)
   // A real (non-demo) database stays closed even when NODE_ENV is missing.
-  const checkoutOpen = !production && store.settings().demo !== false
-  const publicSettings = config => ({ ...config, checkoutOpen })
+  const checkoutOpen = !inquiryMode && !production && store.settings().demo !== false
+  const newsletterOpen = inquiryMode || checkoutOpen
+  const publicSettings = config => ({
+    ...config, checkoutOpen, inquiryMode, newsletterOpen,
+    ...(inquiryMode ? { contactPhone: config.contactPhone || '09123273969' } : {})
+  })
   const budgets = new Map()
   const visits = new Map()
   const files = new Map()
@@ -158,9 +162,10 @@ export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shut
     if (!category) throw new AppError(400,'دسته پیدا نشد.')
     // Databases from before this check may hold codes that differ only in case; those products stay editable.
     if (p.sku !== existing?.sku && store.db.prepare('SELECT 1 FROM products WHERE fold(sku)=? AND id<>?').get(valid.fold(p.sku),id ?? 0)) throw new AppError(409,'کد کالا تکراری است.')
-    const values = [p.name,p.sku,p.brand,p.price,p.oldPrice,category.id,p.label,p.visual,p.color,p.description,p.stock,JSON.stringify(p.vehicles)]
-    if (id) store.db.prepare('UPDATE products SET name=?,sku=?,brand=?,price=?,old_price=?,category_id=?,label=?,visual=?,color=?,description=?,stock=?,vehicles=? WHERE id=?').run(...values,id)
-    else id = Number(store.db.prepare('INSERT INTO products(name,sku,brand,price,old_price,category_id,label,visual,color,description,stock,vehicles) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(...values).lastInsertRowid)
+    const priceMode = p.price === null ? 2 : Number(p.priceVisible)
+    const values = [p.name,p.sku,p.brand,p.price ?? 1,p.oldPrice,priceMode,category.id,p.label,p.visual,p.color,p.description,p.stock,JSON.stringify(p.vehicles)]
+    if (id) store.db.prepare('UPDATE products SET name=?,sku=?,brand=?,price=?,old_price=?,price_mode=?,category_id=?,label=?,visual=?,color=?,description=?,stock=?,vehicles=? WHERE id=?').run(...values,id)
+    else id = Number(store.db.prepare('INSERT INTO products(name,sku,brand,price,old_price,price_mode,category_id,label,visual,color,description,stock,vehicles) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...values).lastInsertRowid)
     invalidate()
     return store.product(store.db.prepare(`${store.productQuery} WHERE p.id=?`).get(id))
   }
@@ -200,7 +205,7 @@ export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shut
       if (!reading) checkOrigin(req,isAdminHost)
       const user = sessionUser(store,req,isAdminHost,cookieSecure)
       if (isAdminHost && method === 'POST' && ['/api/orders','/api/subscribe'].includes(path)) throw new AppError(404,'مسیر پیدا نشد.')
-      if (!checkoutOpen && method === 'POST' && ['/api/quote','/api/orders','/api/subscribe','/api/auth/register'].includes(path)) {
+      if (method === 'POST' && ((!checkoutOpen && ['/api/quote','/api/orders','/api/auth/register'].includes(path)) || (!newsletterOpen && path === '/api/subscribe'))) {
         if (isAdminHost && path === '/api/auth/register') throw new AppError(404,'مسیر پیدا نشد.')
         throw new AppError(503,'ثبت سفارش و عضویت آنلاین هنوز فعال نیست.','checkout_closed')
       }
@@ -209,7 +214,11 @@ export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shut
         sweepForRead()
         if (!catalogCache) {
           const catalog = store.catalog()
-          const bytes = Buffer.from(JSON.stringify({ ...catalog, settings: publicSettings(catalog.settings) }))
+          const products = catalog.products.map(product => inquiryMode && !product.priceVisible
+            ? { ...product, price: null, oldPrice: null }
+            : product)
+          const articles = store.db.prepare('SELECT id,title,summary,body,published_at AS publishedAt FROM articles WHERE published_at IS NOT NULL ORDER BY published_at DESC,id DESC LIMIT 20').all()
+          const bytes = Buffer.from(JSON.stringify({ ...catalog, products, articles, settings: publicSettings(catalog.settings) }))
           // Weak, because the plain and the compressed body share it.
           catalogCache = {bytes,etag:`W/"${sha256(bytes)}"`}
         }
@@ -284,6 +293,30 @@ export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shut
       }
       if (path.startsWith('/api/admin/')) {
         admin(user)
+        if (path === '/api/admin/subscribers' && method === 'GET') {
+          const offset = valid.integer(Number(url.searchParams.get('offset') ?? '0'),'ردیف',0,1000000)
+          const rows = store.db.prepare('SELECT id,phone,consent_at AS consentAt FROM subscribers ORDER BY id DESC LIMIT 51 OFFSET ?').all(offset)
+          return send(res,200,{subscribers:rows.slice(0,50),hasMore:rows.length > 50})
+        }
+        if (path === '/api/admin/articles' && method === 'GET') {
+          const offset = valid.integer(Number(url.searchParams.get('offset') ?? '0'),'ردیف',0,1000000)
+          const rows = store.db.prepare('SELECT id,title,summary,body,published_at AS publishedAt FROM articles ORDER BY id DESC LIMIT 31 OFFSET ?').all(offset)
+          return send(res,200,{articles:rows.slice(0,30),hasMore:rows.length > 30})
+        }
+        const articleMatch = /^\/api\/admin\/articles\/(\d+)$/.exec(path)
+        if ((path === '/api/admin/articles' && method === 'POST') || (articleMatch && method === 'PATCH')) {
+          const entry = valid.article(await body(req))
+          const updated = new Date().toISOString()
+          if (articleMatch) {
+            const id = valid.integer(Number(articleMatch[1]),'شناسه مطلب',1,2147483647)
+            const result = store.db.prepare('UPDATE articles SET title=?,summary=?,body=?,updated_at=?,published_at=CASE WHEN ?=1 THEN COALESCE(published_at,?) ELSE NULL END WHERE id=?').run(entry.title,entry.summary,entry.body,updated,Number(entry.published),updated,id)
+            if (!result.changes) throw new AppError(404,'مطلب پیدا نشد.')
+          } else {
+            store.db.prepare('INSERT INTO articles(title,summary,body,updated_at,published_at) VALUES (?,?,?,?,?)').run(entry.title,entry.summary,entry.body,updated,entry.published ? updated : null)
+          }
+          invalidate()
+          return send(res,articleMatch?200:201,{ok:true})
+        }
         if (path === '/api/admin/overview' && method === 'GET') {
           sweepForRead()
           const metrics = {revenue:store.db.prepare("SELECT COALESCE(SUM(total),0) AS n FROM orders WHERE status IN ('paid','processing','shipped','completed')").get().n,orders:store.db.prepare('SELECT COUNT(*) AS n FROM orders').get().n,lowStock:store.db.prepare('SELECT COUNT(*) AS n FROM products WHERE stock<=5').get().n,customers:store.db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='customer'").get().n,subscribers:store.db.prepare('SELECT COUNT(*) AS n FROM subscribers').get().n}
@@ -334,7 +367,7 @@ export function createApp({ dbPath, seed, reservationTtlMs = 24*60*60*1000, shut
           for (const [key,label,max] of [['shippingMethod','روش ارسال',120],['shippingPolicy','شرایط ارسال',2000],['returnsPolicy','شرایط بازگشت',2000],['contactAddress','نشانی فروشگاه',500]]) {
             if (key in input) config[key] = valid.text(input[key],label,0,max)
           }
-          if (['demo','checkoutOpen','paymentMode'].some(key=>Object.hasOwn(input,key))) throw new AppError(400,'وضعیت فروش از این مسیر تغییر نمی‌کند.')
+          if (['demo','checkoutOpen','inquiryMode','newsletterOpen','paymentMode'].some(key=>Object.hasOwn(input,key))) throw new AppError(400,'وضعیت فروش از این مسیر تغییر نمی‌کند.')
           store.setSettings(config); invalidate(); return send(res,200,{settings:publicSettings(config)})
         }
       }

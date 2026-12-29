@@ -70,7 +70,21 @@ export function product(value) {
   const color = text(value.color,'رنگ',1,20)
   if (!['amber','cream','red','blue'].includes(color)) throw new AppError(400,'رنگ کالا درست نیست.')
   if (!Array.isArray(value.vehicles) || value.vehicles.length > 50 || value.vehicles.some((name) => !vehicles.some((v) => v.model === name))) throw new AppError(400,'خودروی کالا درست نیست.')
-  const price = integer(value.price,'قیمت',1,1000000000)
-  const oldPrice = value.oldPrice === undefined || value.oldPrice === null ? null : integer(value.oldPrice,'قیمت پیش از تخفیف',price,1000000000)
-  return { name: text(value.name,'نام کالا',3,180), sku: text(value.sku,'کد کالا',2,64), brand: text(value.brand,'برند',2,80), price, oldPrice, category: text(value.category,'دسته',2,80), label: text(value.label ?? '','برچسب',0,40), visual, color, description: text(value.description,'مشخصات کالا',10,2000), stock: integer(value.stock,'موجودی',0,1000000), vehicles: [...new Set(value.vehicles)] }
+  const price = value.price == null ? null : integer(value.price,'قیمت',1,1000000000)
+  const priceVisible = value.priceVisible ?? false
+  if (typeof priceVisible !== 'boolean') throw new AppError(400,'وضعیت نمایش قیمت درست نیست.')
+  if (price === null && (priceVisible || value.oldPrice != null)) throw new AppError(400,'ابتدا قیمت کالا را وارد کنید.')
+  const oldPrice = value.oldPrice == null ? null : integer(value.oldPrice,'قیمت پیش از تخفیف',price,1000000000)
+  return { name: text(value.name,'نام کالا',3,180), sku: text(value.sku,'کد کالا',2,64), brand: text(value.brand,'برند',2,80), price, priceVisible, oldPrice, category: text(value.category,'دسته',2,80), label: text(value.label ?? '','برچسب',0,40), visual, color, description: text(value.description,'مشخصات کالا',10,2000), stock: integer(value.stock,'موجودی',0,1000000), vehicles: [...new Set(value.vehicles)] }
+}
+
+export function article(value) {
+  object(value)
+  if (typeof value.published !== 'boolean') throw new AppError(400,'وضعیت انتشار درست نیست.')
+  return {
+    title: text(value.title,'عنوان',3,140),
+    summary: text(value.summary,'خلاصه',0,320),
+    body: text(value.body,'متن مطلب',10,10000),
+    published: value.published
+  }
 }

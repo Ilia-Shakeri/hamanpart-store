@@ -52,7 +52,7 @@ export function AccountDialog({user:owner,canRegister=true,onCheckSession,onClos
   const {closing,requestClose}=useDialogMotion(panel,Boolean(busy),onClose)
   const locked=Boolean(busy)||closing
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;tracking.current.controller?.abort();historyVersion.current++}},[])
-  useEffect(()=>{if(error)errorTarget.current?.focus()},[error])
+  useLayoutEffect(()=>{if(error)errorTarget.current?.focus()},[error])
   useLayoutEffect(()=>{if(trackedTarget.current){trackedTarget.current.focus({preventScroll:true});trackedTarget.current.scrollIntoView({block:'start',behavior:'instant'})}},[tracked])
   useLayoutEffect(()=>{if(firstNew)newOrder.current?.focus()},[firstNew])
   useLayoutEffect(()=>{

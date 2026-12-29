@@ -242,3 +242,14 @@
   .admin-form .modal-actions { position: static; }
   .product-modal:has(.admin-form, .admin-confirm) { scroll-padding-block: 0; }
 }
+.admin-publishing { padding: clamp(.875rem, 3vw, 1.5rem); background: white; border: 1px solid var(--field-line); border-radius: .875rem; }
+.admin-publishing h2 { font-size: 1.125rem; font-weight: 750; }
+.publishing-actions, .publishing-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.publishing-list li { padding-block: .75rem; border-bottom: 1px solid var(--field-line); overflow-wrap: anywhere; }
+.publishing-list small { display: block; font-size: .75rem; }
+.publishing-actions { margin-block: .5rem; }
+.publishing-actions button, .publishing-list button { min-height: 44px; padding: .25rem .75rem; border: 1px solid var(--field-line); border-radius: .625rem; }
+.publishing-actions button:disabled { opacity: .6; }
+.publishing-editor fieldset { display: grid; min-width: 0; gap: .875rem; }
+.admin :is(.admin-price-visibility, .publishing-editor .admin-price-visibility), .admin-form .admin-price-visibility { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.admin-form .admin-price-visibility input { width: auto; min-height: auto; accent-color: #214e39; }

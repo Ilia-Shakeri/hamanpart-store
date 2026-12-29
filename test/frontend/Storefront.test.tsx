@@ -41,7 +41,7 @@ it('shows the new brand in the header, footer and about dialog', () => {
   expect(within(screen.getByRole('dialog')).getByText(/^هامان پارت برای انتخاب/)).toBeTruthy()
 })
 it('has no management shortcut on the public store and all catalog products have local photos',()=>{show();expect(screen.queryByRole('button',{name:'پنل مدیریت'})).toBeNull();expect(screen.queryByText('ورود به پنل مدیریت')).toBeNull();const images=screen.getAllByRole('img');expect(images).toHaveLength(12);expect(images.every(image=>image.getAttribute('src')?.startsWith('/products/'))).toBe(true)})
-it('searches SKU and brand and keeps category matches exact',()=>{show();const search=screen.getByRole('searchbox');fireEvent.change(search,{target:{value:'FLT-SRK'}});expect(screen.getAllByRole('article')).toHaveLength(2);fireEvent.change(search,{target:{value:''}});fireEvent.click(screen.getByRole('button',{name:'لنت و ترمز'}));expect(screen.getAllByRole('article')).toHaveLength(2)})
+it('searches SKU and brand and keeps category matches exact',()=>{show();const search=screen.getByRole('combobox',{name:'جست‌وجو در فروشگاه'});fireEvent.change(search,{target:{value:'FLT-SRK'}});expect(screen.getAllByRole('article')).toHaveLength(2);fireEvent.change(search,{target:{value:''}});fireEvent.click(screen.getByRole('button',{name:'لنت و ترمز'}));expect(screen.getAllByRole('article')).toHaveLength(2)})
 it('keeps a literal category named همه separate from the all-products filter',()=>{
   const custom={...catalog,categories:[...catalog.categories,{id:99,title:'همه',icon:'oil',count:1}],products:catalog.products.map((product,index)=>index===0?{...product,category:'همه'}:product)}
   render(<Storefront catalog={custom} cart={[]} setCart={()=>{}} user={null} onAccount={()=>{}} onRefresh={()=>{}} notify={()=>{}}/>)
@@ -53,7 +53,7 @@ it('keeps a literal category named همه separate from the all-products filter'
 })
 it('submits the header search across all products after clearing an old category filter',()=>{
   show();fireEvent.click(screen.getByRole('button',{name:'لنت و ترمز'}))
-  fireEvent.change(screen.getByRole('searchbox',{name:'جست‌وجو در فروشگاه'}),{target:{value:'FLT-SRK'}})
+  fireEvent.change(screen.getByRole('combobox',{name:'جست‌وجو در فروشگاه'}),{target:{value:'FLT-SRK'}})
   expect(screen.queryAllByRole('article')).toHaveLength(0)
   fireEvent.submit(screen.getByRole('search',{name:'جست‌وجوی فروشگاه'}))
   expect(screen.getAllByRole('article')).toHaveLength(2)
@@ -175,7 +175,7 @@ async function choose(user:ReturnType<typeof userEvent.setup>,label:string,optio
   await waitFor(()=>expect(screen.queryByRole('listbox')).toBeNull())
 }
 it.each([['10W40',1],['۱۰w-۴۰',1],['fltsrk206',1],['FLT SRK 206',1],['برفپاککن',2],['برف پاک کن',2],['شیشهپاککن',1],['نظافت',2],['فیلترها',2],['فیلتـر هوا',1],['لنت،',2],['تیبا',5],['بنز',0]])('search for %s finds %i products',(query,count)=>{
-  show();fireEvent.change(screen.getByRole('searchbox'),{target:{value:query}})
+  show();fireEvent.change(screen.getByRole('combobox',{name:'جست‌وجو در فروشگاه'}),{target:{value:query}})
   expect(screen.queryAllByRole('article')).toHaveLength(count)
 })
 it('filters by the chosen vehicle and forgets the choice when its filter is cleared',async()=>{
@@ -192,7 +192,7 @@ it('filters by the chosen vehicle and forgets the choice when its filter is clea
 })
 it('sorts by price in both directions',async()=>{
   const user=userEvent.setup();show()
-  const byPrice=[...catalog.products].sort((a,b)=>a.price-b.price).map(product=>product.name)
+  const byPrice=[...catalog.products].sort((a,b)=>(a.price??0)-(b.price??0)).map(product=>product.name)
   await choose(user,'مرتب‌سازی کالاها','ارزان‌تر');expect(cards()).toEqual(byPrice)
   await choose(user,'مرتب‌سازی کالاها','گران‌تر');expect(cards()).toEqual([...byPrice].reverse())
 })
@@ -304,7 +304,7 @@ it('re-reads the catalog when checkout meets a stock conflict, so the cart can b
   expect((screen.getByRole('button',{name:'تکمیل مشخصات و ثبت سفارش'}) as HTMLButtonElement).disabled).toBe(true)
 })
 it('follows a basket that another tab changes during checkout, but not its own completed order',async()=>{
-  const line=(id:number,quantity:number)=>({productId:id,quantity}),price=(id:number)=>catalog.products[id-1].price
+  const line=(id:number,quantity:number)=>({productId:id,quantity}),price=(id:number)=>catalog.products[id-1].price!
   const quoteOf=(items:CartItem[])=>{const lines=items.map(item=>({...item,name:catalog.products[item.productId-1].name,price:price(item.productId),lineTotal:price(item.productId)*item.quantity})),subtotal=lines.reduce((sum,item)=>sum+item.lineTotal,0);return {items:lines,subtotal,shipping:0,total:subtotal}}
   const request=vi.spyOn(network,'api').mockImplementation(async(path,options)=>{const {items}=JSON.parse(options!.body as string);return (path==='/quote'?quoteOf(items):{order:{id:'AK-TWO-TABS',status:'pending_payment',createdAt:new Date().toISOString(),...quoteOf(items)}}) as never})
   const notify=vi.fn(),props={...none,catalog,notify},view=render(<Storefront {...props} cart={[line(1,1),line(2,2)]}/>)

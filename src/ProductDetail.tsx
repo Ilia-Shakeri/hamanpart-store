@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Modal } from './Modal'
+import { InquiryLink } from './InquiryLink'
 import { Mixed } from './Mixed'
 import { ProductImage, PhotoCredit, productPhoto } from './ProductImage'
 import { ActionButton, useActionFeedback } from './ActionButton'
@@ -9,7 +10,7 @@ import { Icon, formatPrice } from './ui'
 import type { Product } from './types'
 import './product-page.css'
 
-type Props={product:Product;inCart:number;cartFull:boolean;saved:boolean;onFavorite:()=>void;onAdd:(quantity:number)=>boolean;onClose:()=>void;onCart:()=>void;checkoutOpen?:boolean;demo?:boolean;returnFocusRef?:RefObject<HTMLElement|null>}
+type Props={product:Product;inCart:number;cartFull:boolean;saved:boolean;onFavorite:()=>void;onAdd:(quantity:number)=>boolean;onClose:()=>void;onCart:()=>void;checkoutOpen?:boolean;demo?:boolean;inquiryPhone?:string;returnFocusRef?:RefObject<HTMLElement|null>}
 
 function ProductPhotoDialog({product,onClose}:{product:Product;onClose:()=>void}) {
   const panel=useRef<HTMLDivElement>(null)
@@ -22,7 +23,7 @@ function ProductPhotoDialog({product,onClose}:{product:Product;onClose:()=>void}
   </Modal>
 }
 
-export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,onAdd,onClose,onCart,checkoutOpen=true,demo=true,returnFocusRef}:Props) {
+export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,onAdd,onClose,onCart,checkoutOpen=true,demo=true,inquiryPhone,returnFocusRef}:Props) {
   const panel=useRef<HTMLDivElement>(null)
   const openCartAfter=useRef(false)
   const {closing,requestClose}=useDialogMotion(panel,false,()=>{onClose();if(openCartAfter.current)onCart()})
@@ -36,10 +37,12 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
   const added=useRef(false)
   const maximum=Math.max(0,Math.min(product.stock,99)-inCart)
   const selected=Math.min(quantity,Math.max(1,maximum))
+  const price=product.price
+  const canBuy=checkoutOpen&&price!==null
   const unavailable=product.stock<=0
   const blocked=unavailable||maximum===0||cartFull
-  const oldPrice=product.oldPrice&&product.oldPrice>product.price?product.oldPrice:null
-  const reduction=oldPrice?Math.round((1-product.price/oldPrice)*100):0
+  const oldPrice=price!==null&&product.oldPrice&&product.oldPrice>price?product.oldPrice:null
+  const reduction=oldPrice?Math.round((1-(price??0)/oldPrice)*100):0
   const photo=productPhoto(product)
   useEffect(()=>{setFailedPhoto(false)},[photo?.src])
   useEffect(()=>{setQuantity(current=>Math.max(1,Math.min(current,maximum)))},[maximum])
@@ -50,8 +53,8 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
   const add=()=>{if(closing||blocked)return;feedback.clear();if(onAdd(selected)){added.current=true;feedback.complete()}}
   const buttonLabel=unavailable?'ناموجود':cartFull?'سبد پر است':maximum===0?'سقف تعداد در سبد':'افزودن به سبد'
   return <>
-    <Modal className="product-detail-dialog product-page" surfaceRef={panel} title="جزئیات کالا" label={product.name} onClose={requestClose} closeDisabled={closing} returnFocusRef={returnFocusRef} footer={checkoutOpen&&<div className="product-buybar">
-      <div className="product-buy-total"><span>{selected===1?'قیمت کالا':`جمع ${formatPrice(selected)} عدد`}</span><strong><CartNumber value={product.price*selected}/> <small>تومان</small></strong></div>
+    <Modal className="product-detail-dialog product-page" surfaceRef={panel} title="جزئیات کالا" label={product.name} onClose={requestClose} closeDisabled={closing} returnFocusRef={returnFocusRef} footer={canBuy&&<div className="product-buybar">
+      <div className="product-buy-total"><span>{selected===1?'قیمت کالا':`جمع ${formatPrice(selected)} عدد`}</span><strong><CartNumber value={(price??0)*selected}/> <small>تومان</small></strong></div>
       <div className="product-buy-actions">
         {(inCart>0||cartFull)&&<button type="button" ref={cartLink} className="product-view-cart" disabled={closing} onClick={viewCart}><Icon name="bag" size={18}/>دیدن سبد {inCart>0&&<span>{formatPrice(inCart)}</span>}</button>}
         <ActionButton type="button" disabled={blocked||closing} done={feedback.done} doneLabel="به سبد اضافه شد" onClick={add}><Icon name="cart" size={19}/>{buttonLabel}</ActionButton>
@@ -72,15 +75,15 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
             {!failedPhoto&&<PhotoCredit product={product}/>}
           </div>
           <div className="product-page-info">
-            <div className="product-price-card"><div><span>قیمت هر عدد</span>{oldPrice&&<del>{formatPrice(oldPrice)} تومان</del>}<strong><CartNumber value={product.price}/> <small>تومان</small></strong></div><span className={unavailable?'product-availability is-unavailable':'product-availability'}>{unavailable?'ناموجود':`${formatPrice(product.stock)} عدد موجود`}</span></div>
+            <div className="product-price-card">{price!==null?<div><span>قیمت هر عدد</span>{oldPrice&&<del>{formatPrice(oldPrice)} تومان</del>}<strong><CartNumber value={price}/> <small>تومان</small></strong></div>:<p>به دلیل نوسان قیمت، برای استعلام قیمت روز تماس بگیرید.</p>}{inquiryPhone?<InquiryLink phone={inquiryPhone}/>:<span className={unavailable?'product-availability is-unavailable':'product-availability'}>{unavailable?'ناموجود':`${formatPrice(product.stock)} عدد موجود`}</span>}</div>
             <p className="product-page-description"><Mixed text={product.description}/></p>
-            {checkoutOpen&&!blocked&&<div className="product-quantity-row"><div><label id={`${id}-quantity`}>تعداد برای افزودن</label>{inCart>0&&<small>{formatPrice(inCart)} عدد از این کالا در سبد است.</small>}</div><div className="product-quantity" ref={stepper} tabIndex={-1} role="group" aria-labelledby={`${id}-quantity`}>
+            {canBuy&&!blocked&&<div className="product-quantity-row"><div><label id={`${id}-quantity`}>تعداد برای افزودن</label>{inCart>0&&<small>{formatPrice(inCart)} عدد از این کالا در سبد است.</small>}</div><div className="product-quantity" ref={stepper} tabIndex={-1} role="group" aria-labelledby={`${id}-quantity`}>
               <button type="button" disabled={closing||selected<=1} aria-label="کم کردن تعداد" onClick={()=>step(Math.max(1,selected-1))}><Icon name="minus" size={17}/></button><span aria-live="polite" aria-atomic="true"><CartNumber value={selected}/></span><button type="button" disabled={closing||selected>=maximum} aria-label="زیاد کردن تعداد" onClick={()=>step(Math.min(maximum,selected+1))}><Icon name="plus" size={17}/></button>
             </div></div>}
-            {!checkoutOpen?<p className="product-closed">ثبت سفارش هنوز فعال نیست.</p>:blocked&&<p className={unavailable?'product-blocked':'product-closed'} role="status">{unavailable?'این کالا فعلاً موجود نیست.':cartFull?'سبد به سقف ۵۰ کالای متفاوت رسیده است؛ ابتدا یک کالا را حذف کنید.':inCart>=99?'از هر کالا حداکثر ۹۹ عدد در سبد جا می‌گیرد.':'همه موجودی این کالا در سبد شماست.'}</p>}
+            {!canBuy&&!inquiryPhone?<p className="product-closed">ثبت سفارش هنوز فعال نیست.</p>:canBuy&&blocked&&<p className={unavailable?'product-blocked':'product-closed'} role="status">{unavailable?'این کالا فعلاً موجود نیست.':cartFull?'سبد به سقف ۵۰ کالای متفاوت رسیده است؛ ابتدا یک کالا را حذف کنید.':inCart>=99?'از هر کالا حداکثر ۹۹ عدد در سبد جا می‌گیرد.':'همه موجودی این کالا در سبد شماست.'}</p>}
             <section className="product-fit-note"><h4>کد فنی را با دفترچه خودرو تطبیق دهید.</h4><p>نام مدل به‌تنهایی برای تشخیص سازگاری کافی نیست.</p></section>
             <div className="product-spec-sections">
-              <details open><summary>مشخصات کالا<Icon name="chevron" size={17}/></summary><dl><div><dt>برند</dt><dd>{product.brand}</dd></div><div><dt>کد کالا</dt><dd><bdi dir="ltr">{product.sku}</bdi></dd></div><div><dt>دسته</dt><dd>{product.category}</dd></div><div><dt>موجودی</dt><dd>{formatPrice(product.stock)} عدد</dd></div></dl></details>
+              <details open><summary>مشخصات کالا<Icon name="chevron" size={17}/></summary><dl><div><dt>برند</dt><dd>{product.brand}</dd></div><div><dt>کد کالا</dt><dd><bdi dir="ltr">{product.sku}</bdi></dd></div><div><dt>دسته</dt><dd>{product.category}</dd></div>{!inquiryPhone&&<div><dt>موجودی</dt><dd>{formatPrice(product.stock)} عدد</dd></div>}</dl></details>
               <details><summary>خودروهای سازگار{product.vehicles.length>0&&<small>{formatPrice(product.vehicles.length)} مدل</small>}<Icon name="chevron" size={17}/></summary><div className="product-vehicles">{product.vehicles.length?<ul>{product.vehicles.map((vehicle,index)=><li key={`${vehicle}-${index}`}>{vehicle}</li>)}</ul>:<p>برای این کالا خودرویی ثبت نشده است.</p>}</div></details>
             </div>
           </div>

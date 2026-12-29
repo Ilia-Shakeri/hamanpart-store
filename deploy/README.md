@@ -1,6 +1,6 @@
 # Haman Part pre-launch runbook
 
-The production build serves the catalog and private admin. Checkout, new customer registration, newsletter signups, and manual payment approval stay closed in production until a gateway is connected and tested. The local demo keeps its sample checkout. Production starts with a separate, empty SQLite database.
+The default setup serves a phone-inquiry catalog and private admin. Visitors can join the newsletter with consent. Checkout, new customer registration, and manual payment approval stay closed in production. Product prices stay private until a manager enables them for individual products. The temporary VPS uses its existing isolated database. For the dedicated host, restore an approved non-demo SQLite backup and keep the original snapshot for rollback. Review sample catalog and account records before importing approved business data.
 
 This page covers public hosting. Environment variables, backup and restore details, and the admin command are in the [runbook](../docs/RUNBOOK.md), and the exact pre-launch responses are in the [API contract](../docs/API.md). Both are in Persian.
 
@@ -78,6 +78,12 @@ If a release fails, restore the preceding release symlink and restart the servic
 ## Pre-launch indexing
 
 Keep the public shop unindexed during pre-launch. The admin host always sends `X-Robots-Tag: noindex, nofollow`, and the shop sends it while checkout is closed. The build also adds a `noindex` tag and a `robots.txt` that disallows everything, from `robots.index` in [site.json](../.figma/make/site.json). Crawlers that obey that `robots.txt` never fetch the page, so they can still list a bare address they found elsewhere. At launch, change that setting and rebuild; the admin host keeps its header.
+
+### Private admin host
+
+The example name is `admin.shop.example.test`. Use Caddy 2.8 or later and the supplied Caddyfile. Put `ADMIN_GATE_USER` and `ADMIN_GATE_HASH` in the protected Caddy service environment file. Use `caddy hash-password` interactively and supply the resulting hash. The extra proxy credential and the application administrator account are separate. The proxy removes its authorization header before forwarding. Validate the config before reloading.
+
+Publish the hostname after setting its proxied DNS record and TLS. Disable CDN caching for the admin hostname and apply the provider's WAF, DDoS protection and per-client rate limits there. Confirm that the public hostname rejects admin paths, the edge gate rejects anonymous traffic, and the app still requires a separate admin sign-in. Restrict direct access to the origin on the dedicated host according to the provider's network settings. [Caddy access gate](https://caddyserver.com/docs/caddyfile/directives/basic_auth) · [ArvanCloud edge security](https://docs.arvancloud.ir/fa/cdn/security/)
 
 ## Gates before taking orders
 

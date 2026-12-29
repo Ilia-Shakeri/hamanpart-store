@@ -1,0 +1,56 @@
+.header-search { position: relative; z-index: 3; }
+.catalog-suggestions {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(100% + .35rem);
+  max-height: min(18rem, 45dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #f9fcf6;
+  color: var(--ink);
+  border: 1px solid var(--field-line);
+  border-radius: .875rem;
+  box-shadow: 0 .75rem 1.5rem #182c2224;
+  padding: .25rem;
+}
+.catalog-suggestions li {
+  display: grid;
+  padding: .5rem .75rem;
+  gap: .125rem;
+  min-height: 48px;
+  border-radius: .625rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.catalog-suggestions li:is(:hover, [aria-selected="true"]) { background: #e2edda; }
+.catalog-suggestions p { margin: .5rem; }
+.catalog-suggestions small { color: var(--muted); font-size: .75rem; }
+.inquiry-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: .25rem .5rem;
+  color: #20442f;
+  border: 1px solid #a8bfa4;
+  border-radius: var(--radius-control);
+  background: #e9f3de;
+  text-align: center;
+  font-size: .875rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+.inquiry-link:hover { background: #d7e8c8; }
+.announcement a, .footer-contact { display: inline-flex; align-items: center; min-height: 44px; }
+.footer-contact { color: #c3d5c8; }
+.product-price-card { flex-wrap: wrap; }
+.product-price-card p { flex: 1 1 12rem; }
+.shop-news { padding-block: 2rem 3rem; scroll-margin-block-start: 10rem; }
+.shop-news-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .875rem; }
+.shop-news-grid article { background: #f7fbf3; border: 1px solid var(--field-line); border-radius: .875rem; padding: 1rem; overflow-wrap: anywhere; }
+.shop-news-grid button { min-height: 44px; font-weight: 750; text-align: start; }
+.news-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .announcement { flex-wrap: wrap; column-gap: .5rem; }
+  .footer-main .newsletter { grid-column: 1 / -1; }
+}
