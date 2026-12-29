@@ -16,7 +16,7 @@
 .cart-line-brand { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; color: var(--muted); font-size: var(--text-xs); line-height: 1.8; }
 .cart-line-brand bdi { overflow-wrap: anywhere; }
 .cart-line h3 { margin-block: 3px 5px; font-size: var(--text-md); font-weight: 750; line-height: 1.8; }
-.cart-line h3 button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: right; overflow-wrap: anywhere; }
+.cart-line h3 button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: right; overflow-wrap: anywhere; }
 .cart-unit-price { display: block; color: var(--muted); font-size: var(--text-xs); }
 .cart-line-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .cart-stepper { display: grid; grid-template-columns: 44px minmax(28px, auto) 44px; align-items: center; flex: none; overflow: hidden; border: 1px solid var(--field-line); border-radius: 12px; background: var(--surface-2); }

@@ -13,6 +13,7 @@ export type IconName =
   | 'menu'
   | 'minus'
   | 'orders'
+  | 'phone'
   | 'plus'
   | 'search'
   | 'spark'
@@ -46,6 +47,7 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
     'aria-hidden': true,
   }
   const paths: Record<IconName, React.ReactNode> = {
+    phone: <path d="M5 3h3l2 5-2.4 2a15 15 0 0 0 6.4 6.4l2-2.4 5 2v3a2 2 0 0 1-2.2 2A18 18 0 0 1 3 5.2 2 2 0 0 1 5 3Z" />,
     bag: <><path d="M6 8h12l1 13H5L6 8Z" /><path d="M9 9V6a3 3 0 0 1 6 0v3" /></>,
     box: <><path d="m4 7 8-4 8 4-8 4-8-4Z" /><path d="m4 7v10l8 4 8-4V7M12 11v10" /></>,
     cart: <><path d="M3 4h2l2 12h10l3-8H6" /><circle cx="9" cy="20" r="1" /><circle cx="17" cy="20" r="1" /></>,
@@ -78,9 +80,8 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 
 export const persianDigits = (value: string) => value.replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])
 
-export function formatPrice(value: number) {
-  return new Intl.NumberFormat('fa-IR').format(value)
-}
+const numbers = new Intl.NumberFormat('fa-IR')
+export const formatPrice = (value: number) => numbers.format(value)
 
 export function ProductVisual({ type }: { type: string }) {
   return (

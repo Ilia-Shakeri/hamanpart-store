@@ -6,7 +6,7 @@ import { ProductImage, PhotoCredit, productPhoto } from './ProductImage'
 import { ActionButton, useActionFeedback } from './ActionButton'
 import { CartNumber } from './cart-motion'
 import { useDialogMotion } from './dialog-motion'
-import { Icon, formatPrice } from './ui'
+import { Icon, formatPrice, persianDigits } from './ui'
 import type { Product } from './types'
 import './product-page.css'
 
@@ -38,7 +38,7 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
   const maximum=Math.max(0,Math.min(product.stock,99)-inCart)
   const selected=Math.min(quantity,Math.max(1,maximum))
   const price=product.price
-  const canBuy=checkoutOpen&&price!==null
+  const canBuy=!inquiryPhone&&checkoutOpen&&price!==null
   const unavailable=product.stock<=0
   const blocked=unavailable||maximum===0||cartFull
   const oldPrice=price!==null&&product.oldPrice&&product.oldPrice>price?product.oldPrice:null
@@ -53,7 +53,15 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
   const add=()=>{if(closing||blocked)return;feedback.clear();if(onAdd(selected)){added.current=true;feedback.complete()}}
   const buttonLabel=unavailable?'ناموجود':cartFull?'سبد پر است':maximum===0?'سقف تعداد در سبد':'افزودن به سبد'
   return <>
-    <Modal className="product-detail-dialog product-page" surfaceRef={panel} title="جزئیات کالا" label={product.name} onClose={requestClose} closeDisabled={closing} returnFocusRef={returnFocusRef} footer={canBuy&&<div className="product-buybar">
+    <Modal className="product-detail-dialog product-page" surfaceRef={panel} title="جزئیات کالا" label={product.name} onClose={requestClose} closeDisabled={closing} returnFocusRef={returnFocusRef} footer={inquiryPhone ? (
+      <div className="product-inquiry">
+        <div>
+          <span>تماس با فروشگاه</span>
+          <strong dir="ltr">{persianDigits(inquiryPhone)}</strong>
+        </div>
+        <InquiryLink phone={inquiryPhone}/>
+      </div>
+    ) : canBuy&&<div className="product-buybar">
       <div className="product-buy-total"><span>{selected===1?'قیمت کالا':`جمع ${formatPrice(selected)} عدد`}</span><strong><CartNumber value={(price??0)*selected}/> <small>تومان</small></strong></div>
       <div className="product-buy-actions">
         {(inCart>0||cartFull)&&<button type="button" ref={cartLink} className="product-view-cart" disabled={closing} onClick={viewCart}><Icon name="bag" size={18}/>دیدن سبد {inCart>0&&<span>{formatPrice(inCart)}</span>}</button>}
@@ -75,7 +83,10 @@ export default function ProductDetail({product,inCart,cartFull,saved,onFavorite,
             {!failedPhoto&&<PhotoCredit product={product}/>}
           </div>
           <div className="product-page-info">
-            <div className="product-price-card">{price!==null?<div><span>قیمت هر عدد</span>{oldPrice&&<del>{formatPrice(oldPrice)} تومان</del>}<strong><CartNumber value={price}/> <small>تومان</small></strong></div>:<p>به دلیل نوسان قیمت، برای استعلام قیمت روز تماس بگیرید.</p>}{inquiryPhone?<InquiryLink phone={inquiryPhone}/>:<span className={unavailable?'product-availability is-unavailable':'product-availability'}>{unavailable?'ناموجود':`${formatPrice(product.stock)} عدد موجود`}</span>}</div>
+            <div className="product-price-card">
+              {price!==null?<div><span>قیمت هر عدد</span>{oldPrice&&<del>{formatPrice(oldPrice)} تومان</del>}<strong><CartNumber value={price}/> <small>تومان</small></strong></div>:<p>برای اطلاع از قیمت روز و موجودی تماس بگیرید.</p>}
+              {!inquiryPhone&&<span className={unavailable?'product-availability is-unavailable':'product-availability'}>{unavailable?'ناموجود':`${formatPrice(product.stock)} عدد موجود`}</span>}
+            </div>
             <p className="product-page-description"><Mixed text={product.description}/></p>
             {canBuy&&!blocked&&<div className="product-quantity-row"><div><label id={`${id}-quantity`}>تعداد برای افزودن</label>{inCart>0&&<small>{formatPrice(inCart)} عدد از این کالا در سبد است.</small>}</div><div className="product-quantity" ref={stepper} tabIndex={-1} role="group" aria-labelledby={`${id}-quantity`}>
               <button type="button" disabled={closing||selected<=1} aria-label="کم کردن تعداد" onClick={()=>step(Math.max(1,selected-1))}><Icon name="minus" size={17}/></button><span aria-live="polite" aria-atomic="true"><CartNumber value={selected}/></span><button type="button" disabled={closing||selected>=maximum} aria-label="زیاد کردن تعداد" onClick={()=>step(Math.min(maximum,selected+1))}><Icon name="plus" size={17}/></button>

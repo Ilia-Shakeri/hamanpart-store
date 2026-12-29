@@ -36,6 +36,8 @@ function information(title:string,{demo,inquiryMode,shippingMethod,shippingPolic
 }
 
 const reduced=(product:Product)=>product.price!==null&&(product.oldPrice||0)>product.price
+const byName = new Intl.Collator('fa', { numeric: true })
+const priceSorts = [{value:'low',label:'ارزان‌تر'},{value:'high',label:'گران‌تر'}]
 
 function scrollToSection(id:string) {
   const section=document.getElementById(id)
@@ -55,6 +57,24 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
   const [category,setCategory]=useState<string | null>(null)
   const [query,setQuery]=useState('')
   const [sort,setSort]=useState('default')
+  const showPriceSort = products.some(product => product.price !== null)
+  const sortOptions = [
+    {value:'default',label:'پیشنهاد فروشگاه'},
+    ...(showPriceSort ? priceSorts : []),
+    {value:'name',label:'نام کالا'},
+    {value:'stock',label:'موجودی بیشتر'}
+  ]
+  const categoryBar = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // Move only the horizontal rail. Scrolling the whole page would interrupt the jump from a category tile.
+    const rail = categoryBar.current
+    const current = rail?.querySelector('button[aria-pressed=true]')
+    if (!rail || !current || rail.scrollWidth <= rail.clientWidth) return
+    const bounds = rail.getBoundingClientRect()
+    const item = current.getBoundingClientRect()
+    if (item.left < bounds.left) rail.scrollLeft += item.left - bounds.left - 6
+    else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right + 6
+  }, [category, categories])
   const [special,setSpecial]=useState(false)
   const [favoritesOnly,setFavoritesOnly]=useState(false)
   const [saved,setFavorites]=useFavorites()
@@ -112,6 +132,7 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
     if(sort==='low')result.sort((a,b)=>(a.price??Infinity)-(b.price??Infinity))
     if(sort==='high')result.sort((a,b)=>(b.price??-Infinity)-(a.price??-Infinity))
     if(sort==='stock')result.sort((a,b)=>b.stock-a.stock)
+    if(sort==='name')result.sort((a,b)=>byName.compare(a.name,b.name))
     return result
   },[products,index,category,special,favoritesOnly,favorites,vehicle,query,sort])
   const toggleFavorite = (id:number) => setFavorites(current=>current.includes(id)?current.filter(n=>n!==id):[...current,id])
@@ -145,12 +166,15 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
     finally{setSubscribing(false)}
   }
   const contact=info==='تماس با ما' && (contactPhone||settings.contactEmail||settings.contactAddress)
-  const status=inquiryMode?'برای خرید و هماهنگی ارسال تماس بگیرید.':!checkoutOpen?'پیش از آغاز فروش · ثبت سفارش فعلاً بسته است':settings.demo?'نسخه آزمایشی · ثبت سفارش بدون پرداخت':''
+  const status=inquiryMode?'خرید و هماهنگی ارسال':!checkoutOpen?'پیش از آغاز فروش · ثبت سفارش فعلاً بسته است':settings.demo?'نسخه آزمایشی · ثبت سفارش بدون پرداخت':''
   const accountLabel=user?'حساب کاربری':checkoutOpen?'ورود و ثبت‌نام':'ورود و پیگیری سفارش'
   const openInfo=(title:string)=>()=>setInfo(title)
   return <div className="storefront" dir="rtl">
     {products.length>0&&<a className="skip-link" href="#products" onClick={event=>{event.preventDefault();scrollProducts()}}>رفتن به کالاها</a>}
-    {(status||contactPhone)&&<div className="announcement" role="region" aria-label="وضعیت سفارش"><span>{status}</span>{contactPhone&&<a dir="ltr" className="announcement-left" href={`tel:${contactPhone}`}>{persianDigits(contactPhone)}</a>}</div>}
+    {(status||contactPhone)&&<div className="announcement" role="region" aria-label="وضعیت سفارش">
+      <span>{inquiryMode&&<Icon name="truck" size={18}/>}{status}</span>
+      {contactPhone&&<a dir="ltr" className="announcement-left" href={`tel:${contactPhone}`}><Icon name="phone" size={16}/>{persianDigits(contactPhone)}</a>}
+    </div>}
     <header className="main-header"><div className="nav-shell">
       <Logo/>
       {products.length>0&&<CatalogSearch products={products} index={index} query={query} onChange={setQuery} onChoose={product=>{setMenu(false);setDetail(product)}} onSubmit={()=>{clearFilters();scrollProducts()}}/>}
@@ -174,7 +198,7 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
         <div className="hero-content">
           <div className="hero-intro">
             <h1 id="hero-title">قطعه مناسب<br/><em>خودروی شما</em></h1>
-            {products.length?<><p>{vehicles.length?'خودرو را انتخاب یا نام کالا را جست‌وجو کنید.':'نام یا کد کالا را جست‌وجو کنید.'}</p><button className="hero-browse" onClick={reset}>دیدن کالاها</button></>:<p>کاتالوگ فروشگاه در حال تکمیل است.</p>}
+            {products.length?<><p>{vehicles.length?'خودرو را انتخاب یا نام قطعه را جست‌وجو کنید.':'نام یا کد کالا را جست‌وجو کنید.'}</p><button className="hero-browse" onClick={reset}><Icon name="dashboard" size={17}/>دیدن کالاها</button></>:<p>کاتالوگ فروشگاه در حال تکمیل است.</p>}
           </div>
           {vehicles.length>0&&<div className="vehicle-finder"><h2 className="finder-title"><Icon name="car"/>یافتن قطعه با مدل خودرو</h2><form className="finder-controls" onSubmit={findVehicle}>
             <Select label="برند خودرو" value={brand} placeholder="برند خودرو" required allowClear clearLabel="انتخاب دوباره برند" onValueChange={value=>{setBrand(value);setModel('')}} options={[...new Set(vehicles.map(v=>v.brand))].map(value=>({value,label:value}))}/>
@@ -185,13 +209,23 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
       </section>
       {categories.length>0&&<section className="section categories-section" id="categories"><div className="section-heading"><h2 tabIndex={-1}>دسته‌بندی کالاها</h2></div><div className="category-grid">{categories.map(item=><button className="category-card" key={item.id} onClick={()=>browseCategory(item.title)}><span className={`category-symbol symbol-${item.icon}`}><Icon name={categoryIcon(item.icon)} size={32}/></span><span><strong>{item.title}</strong><small>{formatPrice(item.count)} کالا</small></span></button>)}</div></section>}
       {products.length>0&&<section className="products-section" id="products"><div className="section products-inner">
-        <div className="section-heading"><h2 ref={catalogHeading} tabIndex={-1}>{favoritesOnly?'کالاهای نشان‌شده':special?'کالاهای تخفیف‌دار':'کالاهای فروشگاه'}</h2></div>
-        <div className="filter-pills catalog-filters"><button aria-pressed={category===null} className={category===null?'active':''} onClick={()=>setCategory(null)}>همه</button>{categories.map(item=><button aria-pressed={category===item.title} className={category===item.title?'active':''} onClick={()=>setCategory(item.title)} key={item.id}>{item.title}</button>)}<button aria-pressed={favoritesOnly} className={favoritesOnly?'active':''} onClick={()=>setFavoritesOnly(!favoritesOnly)}><Icon name="heart" size={15}/>نشان‌شده‌ها{favorites.length>0&&` (${formatPrice(favorites.length)})`}</button></div>
+        <div className="section-heading">
+          <h2 ref={catalogHeading} tabIndex={-1}>{favoritesOnly?'کالاهای نشان‌شده':special?'کالاهای تخفیف‌دار':'کالاهای فروشگاه'}</h2>
+          <button aria-pressed={favoritesOnly} className="saved-filter" onClick={()=>setFavoritesOnly(!favoritesOnly)}>
+            <Icon name="heart" size={17}/>نشان‌شده‌ها{favorites.length>0&&` (${formatPrice(favorites.length)})`}
+          </button>
+        </div>
+        <div className="filter-pills catalog-filters" ref={categoryBar} role="group" aria-label="فیلتر دسته‌بندی">
+          <button aria-pressed={category===null} onClick={()=>setCategory(null)}>همه</button>
+          {categories.map(item=><button aria-pressed={category===item.title} onClick={()=>setCategory(item.title)} key={item.id}>{item.title}</button>)}
+        </div>
         <div className="catalog-toolbar">
           <div className="catalog-count"><span role="status">{formatPrice(visible.length)} کالا{vehicle&&` برای ${vehicle}`}</span>{vehicle&&<button onClick={()=>{clearVehicle();focusCatalog()}}><Icon name="x" size={15}/>حذف فیلتر خودرو</button>}{special&&<button onClick={()=>{setSpecial(false);focusCatalog()}}><Icon name="x" size={15}/>حذف فیلتر تخفیف</button>}</div>
-          <label>مرتب‌سازی <Select label="مرتب‌سازی کالاها" value={sort} onValueChange={setSort} options={[{value:'default',label:'پیشنهاد فروشگاه'},{value:'low',label:'ارزان‌تر'},{value:'high',label:'گران‌تر'},{value:'stock',label:'موجودی بیشتر'}]}/></label>
+          <label><Icon name="filter" size={18}/><span>مرتب‌سازی</span>
+            <Select label="مرتب‌سازی کالاها" value={sortOptions.some(option=>option.value===sort)?sort:'default'} onValueChange={setSort} options={sortOptions}/>
+          </label>
         </div>
-        <p className="catalog-demo">{inquiryMode?'به دلیل نوسان قیمت، برای استعلام قیمت روز و موجودی تماس بگیرید.':settings.demo?'قیمت، موجودی، سازگاری و عکس کالاها نمونه‌اند.':checkoutOpen?'عکس کالاها نمونه است.':'ثبت سفارش هنوز آغاز نشده است؛ عکس کالاها نمونه است.'}</p>
+        <p className="catalog-demo">{inquiryMode?'برای استعلام قیمت روز و موجودی، تماس بگیرید.':settings.demo?'قیمت، موجودی، سازگاری و عکس کالاها نمونه‌اند.':checkoutOpen?'عکس کالاها نمونه است.':'ثبت سفارش هنوز آغاز نشده است؛ عکس کالاها نمونه است.'}</p>
         <div className="product-grid">{visible.map(product=>{
           const badge=inquiryMode&&settings.demo?'':!product.stock?'ناموجود':product.label==='نمونه'?'':product.label
           const favorite=favorites.includes(product.id)

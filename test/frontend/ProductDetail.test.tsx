@@ -7,6 +7,27 @@ import type { Product } from '../../src/types'
 const product:Product={id:1,name:'روغن نمونه',sku:'OIL-BHR-1040-4',brand:'بهران',price:100,oldPrice:125,stock:4,category:'روغن',label:'نمونه',visual:'oil',color:'amber',description:'شرح ساختگی برای بررسی کالا.',vehicles:['پراید','تیبا']}
 const props={product,inCart:0,cartFull:false,saved:false,onFavorite:()=>{},onAdd:()=>true,onClose:()=>{},onCart:()=>{}}
 
+it.each([null, 100])('keeps a single phone action outside the scrolling detail when price is %s', price=>{
+  render(<ProductDetail {...props} demo={false} checkoutOpen={false} product={{...product,price}} inquiryPhone="02112345678"/>)
+  const phone=screen.getByRole('link',{name:'استعلام قیمت'})
+  expect(phone.getAttribute('href')).toBe('tel:02112345678')
+  expect(phone.closest('.modal-footer')?.textContent).toContain('۰۲۱۱۲۳۴۵۶۷۸')
+  expect(screen.queryByRole('button',{name:'افزودن به سبد'})).toBeNull()
+  expect(screen.queryByRole('group',{name:'تعداد برای افزودن'})).toBeNull()
+  expect(screen.queryByText('موجودی')).toBeNull()
+  if(price===null) {
+    expect(screen.queryByText('قیمت هر عدد')).toBeNull()
+    expect(screen.queryByText(/تومان|تخفیف/)).toBeNull()
+  } else {
+    expect(screen.getByText('قیمت هر عدد')).toBeTruthy()
+    expect(screen.getByText('۲۰٪ تخفیف')).toBeTruthy()
+  }
+  fireEvent.keyDown(screen.getByRole('button',{name:'بستن'}),{key:'Tab',shiftKey:true})
+  expect(document.activeElement).toBe(phone)
+  fireEvent.keyDown(phone,{key:'Tab'})
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'بستن'}))
+})
+
 it('caps selected quantity at remaining stock and recalculates its total before adding',()=>{
   const add=vi.fn(()=>true)
   const view=render(<ProductDetail {...props} inCart={2} onAdd={add}/>)

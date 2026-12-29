@@ -1,6 +1,7 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { normalize } from './api'
 import { Mixed } from './Mixed'
+import { ProductImage } from './ProductImage'
 import { Icon } from './ui'
 import type { Product } from './types'
 
@@ -54,10 +55,17 @@ export function CatalogSearch({ query, onChange, onChoose, onSubmit, products, i
   products: Product[]; index: Map<number, ReturnType<typeof searchable>>
 }) {
   const id = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const results = useMemo(() => catalogSuggestions(products, index, query), [products, index, query])
   const expanded = open && Boolean(joined(searchText(query)))
+  useLayoutEffect(() => {
+    if (!popup.current) return
+    if (active === -1) popup.current.scrollTop = 0
+    else popup.current.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  }, [active, results])
   const close = () => { setOpen(false); setActive(-1) }
   const choose = (product: Product) => { close(); onChoose(product) }
   return <form className="header-search" role="search" aria-label="جست‌وجوی فروشگاه"
@@ -68,12 +76,13 @@ export function CatalogSearch({ query, onChange, onChoose, onSubmit, products, i
     }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close() }}>
     <Icon name="search" size={20} />
-    <input type="search" role="combobox" aria-label="جست‌وجو در فروشگاه" placeholder="نام یا کد کالا" maxLength={120}
+    <input ref={input} type="search" enterKeyHint="search" role="combobox" aria-label="جست‌وجو در فروشگاه" placeholder="نام یا کد کالا" maxLength={120}
       autoComplete="off" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
       aria-activedescendant={expanded && results[active] ? `${id}-${results[active].id}` : undefined}
       value={query} onFocus={() => setOpen(true)}
       onChange={event => { onChange(event.target.value); setActive(-1); setOpen(true) }}
       onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return
         if (event.key === 'Escape' && expanded) { event.preventDefault(); close() }
         if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
           event.preventDefault()
@@ -81,11 +90,15 @@ export function CatalogSearch({ query, onChange, onChoose, onSubmit, products, i
           setActive(current => event.key === 'ArrowDown' ? (current + 1) % results.length : current <= 0 ? results.length - 1 : current - 1)
         }
       }} />
+    {query && <button type="button" className="clear-search" aria-label="پاک کردن جست‌وجو"
+      onMouseDown={event => event.preventDefault()}
+      onClick={() => { onChange(''); close(); input.current?.focus() }}><Icon name="x" size={18}/></button>}
     <button type="submit">جست‌وجو</button>
-    {expanded && <div className="catalog-suggestions">
+    {expanded && <div ref={popup} className="catalog-suggestions">
       <ul id={id} role="listbox" aria-label="پیشنهاد کالا">{results.map((product, index) =>
         <li key={product.id} id={`${id}-${product.id}`} role="option" aria-selected={index === active}
           onPointerDown={event => event.preventDefault()} onClick={() => choose(product)}>
+          <span className="suggestion-photo" aria-hidden="true"><ProductImage product={product}/></span>
           <strong><Mixed text={product.name} /></strong><small>{product.brand} · <bdi dir="ltr">{product.sku}</bdi></small>
         </li>)}</ul>
       {!results.length && <p role="status">کالای نزدیکی پیدا نشد. نام کوتاه‌تر یا کد کالا را امتحان کنید.</p>}
