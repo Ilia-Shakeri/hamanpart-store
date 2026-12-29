@@ -205,7 +205,11 @@ it('discards an unresolved order only after explaining the risk and keeps the ty
   answers(new Error('پاسخ نرسید'),{order,receiptToken:token});const onConflict=vi.fn();show({onConflict});await fill();submit();await screen.findByText(/نتیجه درخواست قبلی مشخص نیست/)
   const discard=button('کنار گذاشتن درخواست'),disclosure=discard.closest('details')!
   expect(disclosure.open).toBe(false);expect(disclosure.textContent).toContain('شاید این سفارش ثبت شده باشد');expect(disclosure.textContent).toContain('پیگیری سفارش')
+  fireEvent.click(disclosure.querySelector('summary')!)
+  expect(disclosure.open).toBe(true)
+  discard.focus()
   fireEvent.click(discard);expect(onConflict).toHaveBeenCalledOnce()
+  expect(document.activeElement).toBe(screen.getByRole('dialog'))
   await waitFor(()=>expect(button('ثبت سفارش در انتظار پرداخت').disabled).toBe(false))
   expect(sessionStorage.getItem(pendingKey)).toBeNull();expect(value('نشانی کامل')).toBe(details.address);expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
   submit();await screen.findByText('سفارش ثبت شد. پرداخت هنوز انجام نشده است.');const bodies=sent();expect(bodies[1].idempotencyKey).not.toBe(bodies[0].idempotencyKey)

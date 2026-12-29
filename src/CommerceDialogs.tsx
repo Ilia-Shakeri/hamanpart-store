@@ -128,7 +128,14 @@ export function CheckoutDialog({items,user,onClose,onComplete,onConflict,onCart,
   // The account these details belong to is no longer signed in. The buyer decides whose order this becomes.
   const signedOut=!pending&&!receipt&&ownerId===null&&details.ownerId!==null
   const {customer,note}=pending?pending.body:details
-  useEffect(()=>{if(error)errorTarget.current?.focus()},[error])
+  // Focus the alert in the same render that shows it. A later effect could steal focus on discard.
+  useLayoutEffect(()=>{if(error)errorTarget.current?.focus()},[error])
+  const restoreAfterDiscard = useRef(false)
+  useLayoutEffect(()=>{
+    if (pending || !restoreAfterDiscard.current) return
+    restoreAfterDiscard.current = false
+    surface.current?.focus({preventScroll:true})
+  },[pending])
   // The form that held the focus is gone once the order turns out to be somebody else's.
   useEffect(()=>{if(foreign&&!surface.current?.contains(document.activeElement))surface.current?.focus()},[foreign])
   useEffect(()=>{if(pending)setStorageLimited(!rememberSubmission(pending))},[])
@@ -203,7 +210,8 @@ export function CheckoutDialog({items,user,onClose,onComplete,onConflict,onCart,
     if(!items.length){requestClose();return}
     // The basket was not compared with other tabs while this request was unresolved; a new catalog does that.
     onConflict?.()
-    setQuoteAttempt(value=>value+1);surface.current?.focus()
+    restoreAfterDiscard.current=true
+    setQuoteAttempt(value=>value+1)
   }
   const continueAsGuest=()=>{setDetails(current=>({...current,ownerId:null}));surface.current?.focus()}
   const requote=()=>{summary.current?.focus();setQuoteAttempt(value=>value+1)}
