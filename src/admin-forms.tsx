@@ -53,14 +53,14 @@ function useProblems() {
   return { form, attempted: attempt > 0, reject: () => setAttempt(count => count + 1) }
 }
 
-// The control that started a save is disabled meanwhile and loses focus, so the answer takes it.
-function FormError({ result }: { result?: Result }) {
+// Move focus before the first paint with the error, as the disabled save button lost it.
+export function FormError({ result }: { result?: Result }) {
   const node = useRef<HTMLParagraphElement>(null)
-  useEffect(() => { node.current?.focus() }, [result])
+  useLayoutEffect(() => { node.current?.focus() }, [result])
   return result && !result.ok && result.text ? <p ref={node} tabIndex={-1} role="alert" className="admin-form-error">{result.text}</p> : null
 }
 
-function FormActions({ asking, onKeep, onDiscard, children }: Pick<FormProps, 'asking' | 'onKeep' | 'onDiscard'> & { children: ReactNode }) {
+export function FormActions({ asking, onKeep, onDiscard, children }: Pick<FormProps, 'asking' | 'onKeep' | 'onDiscard'> & { children: ReactNode }) {
   return <div className="modal-actions">{asking ? <DiscardQuestion asking={asking} onKeep={onKeep} onDiscard={onDiscard} /> : children}</div>
 }
 
@@ -114,14 +114,23 @@ export function LaunchSettingsForm({ settings, busy, result, dirty, asking, onKe
   return <form ref={form} className="admin-form admin-launch-form" onSubmit={submit}>
     <p className="admin-hint">این مشخصات در فروشگاه دیده می‌شود.</p>
     <fieldset className="admin-form-fields" disabled={busy}>
+      <legend>روش و هزینهٔ ارسال</legend>
       <div className="form-grid">
         <label>نام روش ارسال<input maxLength={120} {...field('shippingMethod')} /></label>
         <NumberField label="هزینه ثابت ارسال (تومان)" name="shippingFee" value={shown('shippingFee')} onChange={edit('shippingFee')} problem={problem('shippingFee')} />
         <NumberField label="آستانه ارسال رایگان (تومان)" name="freeShippingThreshold" value={shown('freeShippingThreshold')} onChange={edit('freeShippingThreshold')} problem={problem('freeShippingThreshold')} note="اگر ارسال رایگان ندارید، خالی بگذارید." optional />
+      </div>
+    </fieldset>
+    <fieldset className="admin-form-fields" disabled={busy}>
+      <legend>راه‌های تماس</legend>
+      <div className="form-grid">
         <label>شماره تماس عمومی<input type="tel" dir="ltr" maxLength={30} {...field('contactPhone')} /></label>
         <label>ایمیل پشتیبانی<input type="email" dir="ltr" maxLength={254} {...field('contactEmail')} /></label>
         <label>نشانی عمومی فروشگاه<input maxLength={500} {...field('contactAddress')} /></label>
       </div>
+    </fieldset>
+    <fieldset className="admin-form-fields" disabled={busy}>
+      <legend>شرایط خرید</legend>
       <label className="description-field">شرایط ارسال<textarea maxLength={2000} placeholder="محدوده، زمان حدودی و استثناهای ارسال" {...field('shippingPolicy')} /></label>
       <label className="description-field">شرایط بازگشت<textarea maxLength={2000} {...field('returnsPolicy')} /></label>
     </fieldset>
@@ -182,28 +191,38 @@ export function ProductForm({ product, note, categories, busy, result, dirty, as
     })
   }
   const number = (key: ProductNumber) => ({ name: key, value: form[key], onChange: set(key), problem: problem(key) })
-  return <form ref={node} onSubmit={submit} className="admin-form">
+  return <form ref={node} onSubmit={submit} className="admin-form admin-product-form">
     {note && <p role="status" className="admin-notice">{note}</p>}
     <p className="admin-hint">مشخصات و کد فنی را از روی بسته‌بندی کالا وارد کنید.</p>
     <fieldset className="admin-form-fields" disabled={busy}>
-    <div className="form-grid">
-      <label>نام کامل کالا<input required minLength={3} maxLength={180} value={form.name} onChange={e => set('name')(e.target.value)} placeholder="مثلاً فیلتر هوای سرکان مناسب پژو ۲۰۶" /></label>
-      <label>کد کالا (SKU)<input required minLength={2} maxLength={64} value={form.sku} onChange={e => set('sku')(e.target.value)} placeholder="مثلاً FLT-SRK-206-A" dir="ltr" /></label>
-      <label>برند<input required minLength={2} maxLength={80} value={form.brand} onChange={e => set('brand')(e.target.value)} placeholder="مثلاً سرکان" /></label>
-      <label>دسته‌بندی<Select label="دسته‌بندی کالا" required disabled={busy} value={form.category} onValueChange={set('category')} options={categories.map(category => ({value:category.title,label:category.title}))} /></label>
-      <NumberField label="قیمت فروش (تومان)" optional placeholder="اختیاری" {...number('price')} />
-      <NumberField label="قیمت پیش از تخفیف (تومان، اختیاری)" optional {...number('oldPrice')} />
-      <label className="admin-price-visibility"><input type="checkbox" checked={priceVisible} onChange={event => setPriceVisible(event.target.checked)} />نمایش قیمت در فروشگاه</label>
-      <NumberField label="موجودی قابل فروش" {...number('stock')} problem={problem('stock') || (result?.stock === undefined ? '' : `موجودی این کالا هنگام ویرایش به ${formatPrice(result.stock)} عدد تغییر کرد؛ مقدار درست را وارد و دوباره ذخیره کنید.`)} />
-      <label>برچسب کوتاه (اختیاری)<input maxLength={30} value={form.label} onChange={e => set('label')(e.target.value)} placeholder="مثلاً بسته ۴ عددی" /></label>
-      <label>تصویر نمایشی<Select label="تصویر نمایشی" value={form.visual} disabled={busy} onValueChange={set('visual')} options={[{value:'oil',label:'روغن موتور'},{value:'filter',label:'فیلتر'},{value:'brake',label:'لنت و ترمز'},{value:'coolant',label:'ضدیخ'},{value:'spark',label:'شمع'},{value:'wiper',label:'برف‌پاک‌کن'},{value:'spray',label:'پاک‌کننده'}]} /></label>
-      <label>رنگ زمینه<Select label="رنگ زمینه" value={form.color} disabled={busy} onValueChange={set('color')} options={[{value:'amber',label:'کهربایی'},{value:'cream',label:'کرم'},{value:'red',label:'خاکستری گرم'},{value:'blue',label:'آبی روشن'}]} /></label>
-    </div>
-    <div className="description-field" role="group" aria-labelledby="admin-vehicles"><span id="admin-vehicles">خودروهای سازگار</span>
-      {options.length > 0 && <div className="admin-vehicle-options">{options.map(model => <button type="button" key={model} aria-pressed={vehicles.includes(model)} onClick={() => setVehicles(current => current.includes(model) ? current.filter(value => value !== model) : [...current, model])}>{model}</button>)}</div>}
-      {modelsFailed && <p className="field-error" role="alert">فهرست خودروها دریافت نشد. <button type="button" className="admin-inline-retry" onClick={() => { loadModels().then(setModels, () => setModelsFailed(true)) }}>تلاش دوباره</button></p>}
-    </div>
-    <label className="description-field">مشخصات و راهنمای تطبیق<textarea onFocus={event => reveal(event.currentTarget)} required minLength={10} maxLength={2000} value={form.description} onChange={e => set('description')(e.target.value)} placeholder="نوع موتور، کد فنی، تعداد در بسته و نکته لازم پیش از نصب را بنویسید." /></label>
+      <div className="form-grid">
+        <label>نام کامل کالا<input required minLength={3} maxLength={180} value={form.name} onChange={e => set('name')(e.target.value)} placeholder="مثلاً فیلتر هوای سرکان مناسب پژو ۲۰۶" /></label>
+        <label>کد کالا (SKU)<input required minLength={2} maxLength={64} value={form.sku} onChange={e => set('sku')(e.target.value)} placeholder="مثلاً FLT-SRK-206-A" dir="ltr" /></label>
+        <label>برند<input required minLength={2} maxLength={80} value={form.brand} onChange={e => set('brand')(e.target.value)} placeholder="مثلاً سرکان" /></label>
+        <label>دسته‌بندی<Select label="دسته‌بندی کالا" required disabled={busy} value={form.category} onValueChange={set('category')} options={categories.map(category => ({value:category.title,label:category.title}))} /></label>
+      </div>
+    </fieldset>
+    <fieldset className="admin-form-fields" disabled={busy}>
+      <legend>قیمت و موجودی</legend>
+      <div className="form-grid">
+        <NumberField label="قیمت فروش (تومان)" optional placeholder="اختیاری" {...number('price')} />
+        <NumberField label="قیمت پیش از تخفیف (تومان، اختیاری)" optional {...number('oldPrice')} />
+        <label className="admin-price-visibility"><input type="checkbox" checked={priceVisible} onChange={event => setPriceVisible(event.target.checked)} />نمایش قیمت در فروشگاه</label>
+        <NumberField label="موجودی قابل فروش" {...number('stock')} problem={problem('stock') || (result?.stock === undefined ? '' : `موجودی این کالا هنگام ویرایش به ${formatPrice(result.stock)} عدد تغییر کرد؛ مقدار درست را وارد و دوباره ذخیره کنید.`)} />
+      </div>
+    </fieldset>
+    <fieldset className="admin-form-fields" disabled={busy}>
+      <legend>نمایش کالا و سازگاری</legend>
+      <div className="form-grid">
+        <label>برچسب کوتاه (اختیاری)<input maxLength={30} value={form.label} onChange={e => set('label')(e.target.value)} placeholder="مثلاً بسته ۴ عددی" /></label>
+        <label>تصویر نمایشی<Select label="تصویر نمایشی" value={form.visual} disabled={busy} onValueChange={set('visual')} options={[{value:'oil',label:'روغن موتور'},{value:'filter',label:'فیلتر'},{value:'brake',label:'لنت و ترمز'},{value:'coolant',label:'ضدیخ'},{value:'spark',label:'شمع'},{value:'wiper',label:'برف‌پاک‌کن'},{value:'spray',label:'پاک‌کننده'}]} /></label>
+        <label>رنگ زمینه<Select label="رنگ زمینه" value={form.color} disabled={busy} onValueChange={set('color')} options={[{value:'amber',label:'کهربایی'},{value:'cream',label:'کرم'},{value:'red',label:'خاکستری گرم'},{value:'blue',label:'آبی روشن'}]} /></label>
+      </div>
+      <div className="description-field" role="group" aria-labelledby="admin-vehicles"><span id="admin-vehicles">خودروهای سازگار</span>
+        {options.length > 0 && <div className="admin-vehicle-options">{options.map(model => <button type="button" key={model} aria-pressed={vehicles.includes(model)} onClick={() => setVehicles(current => current.includes(model) ? current.filter(value => value !== model) : [...current, model])}>{model}</button>)}</div>}
+        {modelsFailed && <p className="field-error" role="alert">فهرست خودروها دریافت نشد. <button type="button" className="admin-inline-retry" onClick={() => { loadModels().then(setModels, () => setModelsFailed(true)) }}>تلاش دوباره</button></p>}
+      </div>
+      <label className="description-field">مشخصات و راهنمای تطبیق<textarea onFocus={event => reveal(event.currentTarget)} required minLength={10} maxLength={2000} value={form.description} onChange={e => set('description')(e.target.value)} placeholder="نوع موتور، کد فنی، تعداد در بسته و نکته لازم پیش از نصب را بنویسید." /></label>
     </fieldset>
     <FormError result={result} />
     <FormActions {...{ asking, onKeep, onDiscard }}><button type="button" disabled={busy} onClick={onClose}>انصراف</button><ActionButton type="submit" pending={busy} pendingLabel="در حال ذخیره…">ذخیره کالا</ActionButton></FormActions>

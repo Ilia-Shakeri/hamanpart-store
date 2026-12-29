@@ -1,0 +1,46 @@
+.orders-panel.admin-publishing:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.admin-publishing .panel-heading { gap: 8px 16px; flex-wrap: wrap; background: var(--surface-2); }
+.admin-publishing .panel-heading p { color: var(--muted); font-size: var(--text-md); line-height: 1.9; }
+.admin-publishing .panel-heading button { margin-inline-start: auto; }
+.admin-publishing .publishing-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 52px;
+  padding: 12px 24px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.publishing-list li + li { border-top: 1px solid var(--line); }
+.publishing-list li:nth-child(even) { background: var(--surface); }
+.publishing-list li > bdi { font-weight: 700; font-variant-numeric: tabular-nums; user-select: all; }
+.publishing-list time { color: var(--muted); font-size: var(--text-sm); }
+.publishing-title { flex: 1 1 9rem; min-width: 0; }
+.publishing-title strong { font-size: .9375rem; }
+.publishing-title > div { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; }
+.publishing-title small { color: var(--green); font-weight: 650; }
+.publishing-title .publishing-draft { color: var(--caution); }
+.publishing-editor .description-field { font-size: var(--text-md); }
+.publishing-editor .description-field :is(input, textarea) { font-size: 1rem; }
+.publishing-editor .description-field textarea { line-height: 1.95; }
+.publishing-visibility {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  font-size: var(--text-md);
+  font-weight: 650;
+  cursor: pointer;
+}
+.publishing-visibility input { width: 20px; height: 20px; flex: none; accent-color: var(--green); }
+.publishing-editor .modal-actions { margin-top: 14px; }
+@media (max-width: 760px) {
+  .admin-publishing .publishing-list li { padding-inline: 14px; }
+  .publishing-editor .modal-actions .action-button { flex-grow: 1; }
+}

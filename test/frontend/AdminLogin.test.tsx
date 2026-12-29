@@ -35,6 +35,27 @@ it('shows no notice or stolen focus on a normal visit', () => {
   expect(document.title).toBe('ورود | مدیریت هامان پارت')
 })
 
+it('reveals the existing password without submitting, then masks it again on submit', async () => {
+  mocked.mockRejectedValue(new ApiError('ایمیل یا رمز درست نیست.', 401))
+  show()
+  const field = screen.getByLabelText<HTMLInputElement>('رمز عبور')
+  const toggle = screen.getByRole<HTMLInputElement>('checkbox', { name: 'نمایش رمز عبور' })
+  expect(screen.getByLabelText('ایمیل مدیر').getAttribute('autocomplete')).toBe('username')
+  expect(field.autocomplete).toBe('current-password')
+  expect(field.type).toBe('password')
+  fireEvent.change(field, { target: { value: 'a-long-password' } })
+  fireEvent.click(toggle)
+  expect(field.type).toBe('text')
+  expect(field.value).toBe('a-long-password')
+  expect(mocked).not.toHaveBeenCalled()
+  signIn()
+  await screen.findByRole('alert')
+  expect(toggle.checked).toBe(false)
+  expect(field.type).toBe('password')
+  expect(field.value).toBe('a-long-password')
+  expect(JSON.parse(String(mocked.mock.calls[0][1]?.body))).toEqual({ email: 'manager@example.test', password: 'a-long-password' })
+})
+
 it('returns focus to the password after every failed attempt', async () => {
   mocked.mockRejectedValue(new ApiError('ایمیل یا رمز درست نیست.', 401))
   show()

@@ -8,6 +8,7 @@ import { Mixed } from './Mixed'
 import { Modal } from './Modal'
 import { LoadingCar } from './LoadingCar'
 import { ProductImage } from './ProductImage'
+import { AdminDashboard, lowStockLimit } from './AdminDashboard'
 import { AdminArticles, AdminSubscribers } from './AdminPublishing'
 import { Select } from './Select'
 import { formatPrice, Icon, Logo, categoryIcon, type IconName } from './ui'
@@ -28,8 +29,6 @@ const tabs: { id: Tab; title: string; icon: IconName }[] = [
 /** The section named by the address, or null when the hash belongs to something else. */
 const addressTab = () => window.location.hash.length < 2 ? 'dashboard' : tabs.find(({ id }) => `#${id}` === window.location.hash)?.id ?? null
 const paidStatuses = new Set(['paid', 'processing', 'shipped', 'completed'])
-// The server counts the same limit as low stock.
-const lowStockLimit = 5
 const signedOut = 'نشست شما پایان یافت. دوباره وارد شوید.'
 // The fa-IR full date starts with the year and ends with the weekday, so the parts are put in order here.
 const todayParts = new Intl.DateTimeFormat('fa-IR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Tehran' })
@@ -235,12 +234,27 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
   const categories = overview?.categories || []
   const pending = overview?.reports.byStatus.find(row => row.status === 'pending_payment')?.count || 0
   const ordersFiltered = active === 'orders' && (orderFilter !== 'all' || Boolean(orderSearch.trim()))
-  const filteredProducts = useMemo(() => products.filter(product => (productCategory === 'all' || product.category === productCategory) && (productStock === 'all' || product.stock <= (productStock === 'out' ? 0 : lowStockLimit)) && normalize(`${product.name} ${product.sku} ${product.brand} ${product.category}`).includes(normalize(productSearch))), [products, productSearch, productCategory, productStock])
+  const productsFiltered = productCategory !== 'all' || productStock !== 'all' || Boolean(productSearch)
+  const productInput = useRef<HTMLInputElement>(null)
+  const orderInput = useRef<HTMLInputElement>(null)
+  // Normalize once for each catalog revision, not once for every keystroke.
+  const searchable = useMemo(() => products.map(product => ({
+    product, text: normalize(`${product.name} ${product.sku} ${product.brand} ${product.category}`)
+  })), [products])
+  const filteredProducts = useMemo(() => {
+    const query = normalize(productSearch)
+    return searchable.filter(({ product, text }) =>
+      (productCategory === 'all' || product.category === productCategory) &&
+      (productStock === 'all' || product.stock <= (productStock === 'out' ? 0 : lowStockLimit)) &&
+      text.includes(query)
+    )
+  }, [searchable, productSearch, productCategory, productStock])
   const report = useMemo(() => {
     const paid = (overview?.reports.byStatus || []).filter(row => paidStatuses.has(row.status))
     const count = paid.reduce((sum, row) => sum + row.count, 0)
     const revenue = paid.reduce((sum, row) => sum + row.total, 0)
-    return { count, revenue, average: count ? Math.round(revenue / count) : 0 }
+    const peak = Math.max(0, ...(overview?.reports.byDay || []).map(row => row.total))
+    return { count, revenue, peak, average: count ? Math.round(revenue / count) : 0 }
   }, [overview])
 
   // The settings being saved stay on screen, so that the answer is seen.
@@ -328,29 +342,43 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
       <div className="admin-sidebar-footer"><button className="go-store" onClick={() => { setSidebarOpen(false); guard(() => { settingsDirty.current = false; onStore() }) }}>مشاهده فروشگاه</button><button className="go-store" onClick={() => { setSidebarOpen(false); guard(onLogout) }}>خروج از حساب</button></div>
     </div>
     <main className="admin-content" id="admin-content" ref={content} tabIndex={-1} inert={sidebarOpen && compact}>
-      {overview?.demo&&<p className="admin-demo-banner">فروشگاه آزمایشی است و کالاها، قیمت‌ها، موجودی و سفارش‌ها نمونه‌اند.</p>}
-      {closed&&<p className="admin-demo-banner">ثبت سفارش و تأیید پرداخت تا آغاز فروش بسته است.</p>}
       <header className="admin-header">
         <button className="admin-menu" aria-label="باز کردن فهرست مدیریت" aria-controls="admin-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}><Icon name="menu" /></button>
         <div><span>{todayLabel()}</span><h1>{tabs.find(({ id }) => id === active)!.title}</h1></div>
-        <div className="admin-header-actions"><button type="button" className="admin-refresh" aria-disabled={loading || ordersLoading || busy} onClick={() => { if (!loading && !ordersLoading && !busy) void refresh() }}>به‌روزرسانی</button><button className="new-product" disabled={!overview || expired} onClick={() => openProduct()}><Icon name="plus" /> افزودن کالا</button></div>
+        <button className="new-product" aria-label="افزودن کالا" disabled={!overview || expired} onClick={() => openProduct()}><Icon name="plus" /> افزودن<span>کالا</span></button>
       </header>
-      <div className="admin-update" aria-live="polite">{loading ? <LoadingCar inline label="در حال دریافت اطلاعات…"/> : updated ? `آخرین به‌روزرسانی: ${dateLabel(updated)}` : ''}</div>
+      <div className="admin-sync">
+        <div className="admin-update" aria-live="polite">{loading ? <LoadingCar inline label="در حال دریافت اطلاعات…"/> : updated ? `آخرین به‌روزرسانی: ${dateLabel(updated)}` : ''}</div>
+        <button type="button" className="admin-refresh" aria-disabled={loading || ordersLoading || busy} onClick={() => { if (!loading && !ordersLoading && !busy) void refresh() }}>به‌روزرسانی</button>
+      </div>
+      {(overview?.demo || closed) && <div className="admin-demo-banner">
+        {overview?.demo && <p>فروشگاه آزمایشی است و کالاها، قیمت‌ها، موجودی و سفارش‌ها نمونه‌اند.</p>}
+        {closed && <p>ثبت سفارش و تأیید پرداخت تا آغاز فروش بسته است.</p>}
+      </div>}
       <div className="admin-page-answer" role="status">{answerIn('page') && <div className="admin-notice"><Icon name="check" size={18} />{answer!.text}<button aria-label="بستن پیام" onClick={() => setAnswer(null)}><Icon name="x" size={16} /></button></div>}</div>
       {error && <div className="admin-error" role="alert"><p>{error}</p><button disabled={loading} onClick={() => void refresh()}>تلاش دوباره</button></div>}
       {!overview && loading && <div className="admin-loading"><LoadingCar label="دریافت کالاها و سفارش‌ها…"/></div>}
       {overview && !expired && <>
-        {active === 'dashboard' && <>
-          <section className="welcome-card" aria-labelledby="admin-overview-title">
-            <h2 id="admin-overview-title">{pending ? `${formatPrice(pending)} سفارش در انتظار بررسی پرداخت` : 'سفارشی در انتظار بررسی پرداخت نیست'}</h2>
-            <button type="button" onClick={() => showOrders(pending ? 'pending_payment' : 'all')}>{pending ? 'بررسی سفارش‌ها' : 'دیدن سفارش‌ها'}</button>
-          </section>
-          <section className="metric-grid" aria-label="آمار فروشگاه"><div><span className="metric-icon green"><Icon name="chart" /></span><p><small>فروش تأییدشده، کل دوره</small><strong>{formatPrice(overview.metrics.revenue)} <em>تومان</em></strong></p></div><div><span className="metric-icon yellow"><Icon name="orders" /></span><p><small>کل سفارش‌ها</small><strong>{formatPrice(overview.metrics.orders)} <em>سفارش</em></strong></p></div><button type="button" onClick={() => showProducts('all', 'low')}><span className="metric-icon blue"><Icon name="box" /></span><p><small>موجودی {formatPrice(lowStockLimit)} عدد یا کمتر</small><strong>{formatPrice(overview.metrics.lowStock)} <em>کالا</em></strong></p></button><div><span className="metric-icon purple"><Icon name="user" /></span><p><small>مشتریان ثبت‌شده</small><strong>{formatPrice(overview.metrics.customers)} <em>نفر</em></strong></p></div></section>
-        </>}
+        {active === 'dashboard' && <AdminDashboard overview={overview} pending={pending}
+          inquiry={closed && Boolean(overview.settings?.inquiryMode)} showOrders={showOrders}
+          showStock={stock => showProducts('all', stock)} showCategories={() => openTab('categories')} showReports={() => openTab('reports')} />}
 
         {(active === 'dashboard' || active === 'orders') && <section className="orders-panel" ref={ordersPanel} tabIndex={-1} aria-label={active === 'orders' ? 'فهرست سفارش‌ها' : 'سفارش‌های اخیر'}>
-          <div className="panel-heading"><div>{active === 'dashboard' && <h2>سفارش‌های اخیر</h2>}{(active === 'dashboard' || page) && <span>{formatPrice(active === 'dashboard' ? overview.metrics.orders : page!.total)} سفارش</span>}</div></div>
-          {active === 'orders' && <div className="admin-toolbar"><label>وضعیت سفارش<Select label="وضعیت سفارش" value={orderFilter} disabled={busy} onValueChange={setOrderFilter} options={[{value:'all',label:'همه وضعیت‌ها'},...Object.entries(statusLabels).map(([value,label])=>({value,label}))]} /></label><label className="admin-search">جست‌وجو در همه سفارش‌ها<input type="search" maxLength={120} disabled={busy} value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="شماره سفارش، نام مشتری، ایمیل یا موبایل" /></label></div>}
+          <div className="panel-heading">
+            <div>
+              {active === 'dashboard' && <h2>سفارش‌های اخیر</h2>}
+              {(active === 'dashboard' || page) && <span>{formatPrice(active === 'dashboard' ? overview.metrics.orders : page!.total)} سفارش</span>}
+            </div>
+            {ordersFiltered && <button className="admin-reset" type="button" disabled={busy} onClick={() => {
+              setOrderSearch(''); setOrderFilter('all'); orderInput.current?.focus()
+            }}>پاک کردن فیلترها</button>}
+          </div>
+          {active === 'orders' && <div className="admin-toolbar">
+            <label className="admin-search">جست‌وجو در همه سفارش‌ها
+              <input ref={orderInput} type="search" maxLength={120} disabled={busy} value={orderSearch} onChange={e => setOrderSearch(e.target.value)} placeholder="شماره سفارش، نام مشتری، ایمیل یا موبایل" />
+            </label>
+            <label>وضعیت سفارش<Select label="وضعیت سفارش" value={orderFilter} disabled={busy} onValueChange={setOrderFilter} options={[{value:'all',label:'همه وضعیت‌ها'},...Object.entries(statusLabels).map(([value,label])=>({value,label}))]} /></label>
+          </div>}
           {active === 'orders' && ordersError && <div className="admin-error" role="alert"><p>{ordersError}</p><button disabled={ordersLoading} onClick={() => void loadOrders(requestedOffset.current)}>تلاش دوباره</button></div>}
           {active === 'orders' && ordersLoading && <div className="admin-page-loading"><LoadingCar inline label="دریافت صفحه سفارش‌ها…"/></div>}
           {orders.length > 0 && <div className="order-table"><div role="table" aria-label="سفارش‌های فروشگاه"><div className="table-row table-head" role="row"><span role="columnheader">شماره سفارش</span><span role="columnheader">مشتری</span><span role="columnheader">مبلغ (تومان)</span><span role="columnheader">زمان ثبت</span><span role="columnheader">وضعیت</span><span role="columnheader">جزئیات</span></div>
@@ -360,16 +388,69 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
           {active === 'orders' && page && (page.hasMore || page.offset > 0) && <nav className="admin-pagination" aria-label="صفحه‌های سفارش"><span>{`${formatPrice(page.offset + 1)} تا ${formatPrice(page.offset + orders.length)} از ${formatPrice(page.total)} سفارش`}</span><div><button aria-label="صفحه قبلی" disabled={loading || ordersLoading || busy || page.offset === 0} onClick={() => void turnPage(Math.max(0, page.offset - page.limit))}>قبلی</button><button aria-label="صفحه بعدی" disabled={loading || ordersLoading || busy || !page.hasMore} onClick={() => void turnPage(page.offset + page.limit)}>بعدی</button></div></nav>}
         </section>}
 
-        {active === 'products' && <section className="orders-panel products-admin" aria-label="فهرست کالاها"><div className="panel-heading"><span>{formatPrice(filteredProducts.length)} کالا</span></div>
-          {products.length > 0 && <div className="admin-toolbar"><label className="admin-search">جست‌وجوی کالا<input type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="نام، برند یا کد کالا" /></label><label>دسته کالا<Select label="دسته کالا" value={productCategory} onValueChange={setProductCategory} options={[{value:'all',label:'همه دسته‌ها'},...categories.map(category => ({value:category.title,label:category.title}))]} /></label><label>موجودی<Select label="موجودی" value={productStock} onValueChange={setProductStock} options={[{value:'all',label:'همه کالاها'},{value:'low',label:`${formatPrice(lowStockLimit)} عدد یا کمتر`},{value:'out',label:'ناموجود'}]} /></label></div>}
-          <div className="admin-product-grid">{filteredProducts.map(product => <div key={product.id}><div className={`admin-product-image bg-${product.color}`}><ProductImage product={product} /></div><p><small>{product.brand} · {product.category}</small><strong><Mixed text={product.name} /></strong><span>{product.price === null ? 'بدون قیمت' : `${formatPrice(product.price)} تومان${product.priceVisible === false ? ' (پنهان)' : ''}`} · {product.stock > 0 ? <>موجودی: {formatPrice(product.stock)}{product.stock <= lowStockLimit && <> <i className="status status-pending_payment">رو به اتمام</i></>}</> : <i className="status status-cancelled">ناموجود</i>}</span><bdi className="admin-sku" dir="ltr">{product.sku}</bdi></p><button aria-label={`ویرایش ${product.name}`} onClick={() => openProduct(product)}>ویرایش</button></div>)}</div>{!filteredProducts.length && <p className="admin-empty">{products.length ? 'کالایی با این مشخصات پیدا نشد.' : 'هنوز کالایی ندارید؛ نخستین کالا را اضافه کنید.'}</p>}</section>}
+        {active === 'products' && <section className="orders-panel products-admin" aria-label="فهرست کالاها">
+          <div className="panel-heading">
+            <span aria-live="polite">{formatPrice(filteredProducts.length)} کالا</span>
+            {productsFiltered && <button className="admin-reset" type="button" onClick={() => {
+              setProductSearch(''); setProductCategory('all'); setProductStock('all'); productInput.current?.focus()
+            }}>پاک کردن فیلترها</button>}
+          </div>
+          {products.length > 0 && <div className="admin-toolbar">
+            <label className="admin-search">جست‌وجوی کالا
+              <input ref={productInput} type="search" value={productSearch} onChange={e => setProductSearch(e.target.value)} placeholder="نام، برند یا کد کالا" />
+            </label>
+            <label>دسته کالا<Select label="دسته کالا" value={productCategory} onValueChange={setProductCategory} options={[{value:'all',label:'همه دسته‌ها'},...categories.map(category => ({value:category.title,label:category.title}))]} /></label>
+            <label>موجودی<Select label="موجودی" value={productStock} onValueChange={setProductStock} options={[{value:'all',label:'همه کالاها'},{value:'low',label:`${formatPrice(lowStockLimit)} عدد یا کمتر`},{value:'out',label:'ناموجود'}]} /></label>
+          </div>}
+          <div className="admin-product-grid">{filteredProducts.map(({ product }) =>
+            <div key={product.id}>
+              <div className={`admin-product-image bg-${product.color}`}><ProductImage product={product} /></div>
+              <div className="admin-product-info">
+                <small><Mixed text={product.brand} /> · <Mixed text={product.category} /></small>
+                <strong><Mixed text={product.name} /></strong>
+                <bdi className="admin-sku" dir="ltr">{product.sku}</bdi>
+              </div>
+              <div className="admin-product-summary">
+                <b>{product.price === null ? 'بدون قیمت' : `${formatPrice(product.price)} تومان${product.priceVisible === false ? ' (پنهان)' : ''}`}</b>
+                {product.stock > 0
+                  ? <span>موجودی: {formatPrice(product.stock)}{product.stock <= lowStockLimit && <> <i className="status status-pending_payment">رو به اتمام</i></>}</span>
+                  : <i className="status status-cancelled">ناموجود</i>}
+              </div>
+              <button aria-label={`ویرایش ${product.name}`} onClick={() => openProduct(product)}>ویرایش</button>
+            </div>
+          )}</div>
+          {!filteredProducts.length && <p className="admin-empty">{products.length ? 'کالایی با این مشخصات پیدا نشد.' : 'هنوز کالایی ندارید؛ نخستین کالا را اضافه کنید.'}</p>}
+        </section>}
 
-        {active === 'categories' && <section className="orders-panel" aria-label="فهرست دسته‌ها"><div className="panel-heading"><span>{formatPrice(categories.length)} دسته</span><button onClick={() => openCategory()}><Icon name="plus" size={18} /> دسته تازه</button></div>{categories.length > 0 ? <div className="admin-category-grid">{categories.map(category => <article key={category.id}><span className="category-symbol"><Icon name={categoryIcon(category.icon)} size={27} /></span><div><h2>{category.title}</h2><p>{formatPrice(category.count)} کالا</p></div><button onClick={() => showProducts(category.title, 'all')} aria-label={`مشاهده کالاهای ${category.title}`}>مشاهده</button></article>)}</div> : <p className="admin-empty">نخستین دسته کالا را بسازید.</p>}</section>}
+        {active === 'categories' && <section className="orders-panel" aria-label="فهرست دسته‌ها"><div className="panel-heading"><span>{formatPrice(categories.length)} دسته</span><button onClick={() => openCategory()}><Icon name="plus" size={18} /> دسته تازه</button></div>{categories.length > 0 ? <div className="admin-category-grid">{categories.map(category => <article key={category.id}><span className="category-symbol"><Icon name={categoryIcon(category.icon)} size={27} /></span><div><h2><Mixed text={category.title} /></h2><p>{formatPrice(category.count)} کالا</p></div><button onClick={() => showProducts(category.title, 'all')} aria-label={`مشاهده کالاهای ${category.title}`}>مشاهده</button></article>)}</div> : <p className="admin-empty">نخستین دسته کالا را بسازید.</p>}</section>}
 
         {active === 'reports' && <section className="orders-panel" aria-label="گزارش فروش">
           <div className="admin-report-summary"><div><span>فروش تأییدشده، کل دوره</span><strong>{formatPrice(report.revenue)} تومان</strong></div><div><span>سفارش پرداخت‌شده</span><strong>{formatPrice(report.count)} سفارش</strong></div><div><span>میانگین مبلغ سفارش پرداخت‌شده</span><strong>{formatPrice(report.average)} تومان</strong></div><div><span>کل سفارش‌ها</span><strong>{formatPrice(overview.metrics.orders)} سفارش</strong></div></div>
-          <div className="admin-report-status">{Object.entries(statusLabels).map(([status, label]) => <div key={status}><span className={`status status-${status}`}>{label}</span><strong>{formatPrice(overview.reports.byStatus.find(row => row.status === status)?.count || 0)} سفارش</strong></div>)}</div>
-          <div className="admin-daily-report"><h2>فروش روزانه، ۳۰ روز اخیر</h2><p className="admin-hint">مبلغ‌ها با هزینه ارسال و فقط برای سفارش‌های پرداخت‌شده حساب شده‌اند.</p>{overview.reports.byDay.length ? <table><thead><tr><th scope="col">روز ثبت</th><th scope="col">همه سفارش‌ها</th><th scope="col">مبلغ پرداخت‌شده (تومان)</th></tr></thead><tbody>{[...overview.reports.byDay].reverse().map(row => <tr key={row.date}><th scope="row">{reportDayLabel(row.date)}</th><td>{formatPrice(row.count)}</td><td>{formatPrice(row.total)}</td></tr>)}</tbody></table> : <p className="admin-empty">در ۳۰ روز اخیر سفارشی ثبت نشده است.</p>}</div>
+          <div className="admin-report-status">
+            <h2>سفارش‌ها به تفکیک وضعیت</h2>
+            {Object.entries(statusLabels).map(([status, label]) => {
+              const count = overview.reports.byStatus.find(row => row.status === status)?.count ?? 0
+              const quantity = `${formatPrice(count)} سفارش`
+              return <div key={status}>
+                <span className={`status status-${status}`}>{label}</span>
+                <button type="button" aria-label={`${quantity} ${label}`} onClick={() => showOrders(status)}>{quantity}</button>
+              </div>
+            })}
+          </div>
+          <div className="admin-daily-report">
+            <h2>فروش روزانه، ۳۰ روز اخیر</h2>
+            <p className="admin-hint">مبلغ‌ها با هزینه ارسال و فقط برای سفارش‌های پرداخت‌شده حساب شده‌اند.</p>
+            {overview.reports.byDay.length ? <table>
+              <thead><tr><th scope="col">روز ثبت</th><th scope="col">همه سفارش‌ها</th><th scope="col">مبلغ پرداخت‌شده (تومان)</th></tr></thead>
+              <tbody>{[...overview.reports.byDay].reverse().map(row => <tr key={row.date}>
+                <th scope="row">{reportDayLabel(row.date)}</th>
+                <td>{formatPrice(row.count)}</td>
+                <td>{formatPrice(row.total)}
+                  {report.peak > 0 && <span className="admin-volume" aria-hidden="true"><i style={{ width: `${100 * row.total / report.peak}%` }} /></span>}
+                </td>
+              </tr>)}</tbody>
+            </table> : <p className="admin-empty">در ۳۰ روز اخیر سفارشی ثبت نشده است.</p>}
+          </div>
           <p className="admin-hint admin-report-note">مشترکان خبرنامه: {formatPrice(overview.metrics.subscribers)} نفر</p>
         </section>}
 

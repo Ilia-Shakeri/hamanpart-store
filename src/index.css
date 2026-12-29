@@ -39,7 +39,7 @@
 }
 
 /* Dark surfaces restate the tokens that light ones rely on. */
-:is(.announcement, .hero, footer, .admin-gate, .admin-sidebar, .welcome-card) { --focus: #d9f452; --placeholder: #b9c8bb; }
+:is(.announcement, .hero, footer, .admin-sidebar, .welcome-card) { --focus: #d9f452; --placeholder: #b9c8bb; }
 
 @layer base {
   html { scroll-behavior: smooth; scroll-padding-top: 156px; }
@@ -69,7 +69,7 @@ html[data-scrollbar] body[data-scroll-locked] { margin-right: 0 !important; }
 .brand-logo-light { color: #f6f8ed; }
 .brand-logo-light .brand-logo-stripes { fill: #cbe83b; }
 .brand-logo-light .brand-logo-rails { fill: #a8bd9d; }
-.footer-brand, .admin-login-card { --brand-logo-width: 158px; }
+.footer-brand { --brand-logo-width: 158px; }
 .boot-state { --brand-logo-width: 174px; }
 
 .boot-state { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 30px; text-align: center; }
@@ -117,17 +117,52 @@ body:has(:is(.modal-backdrop, .drawer-backdrop):not([inert])) .connection-error 
 .spray-body { position: absolute; top: 50px; left: 25px; bottom: 7px; width: 82px; border-radius: 22px 22px 10px 10px; background: linear-gradient(90deg,#458976,#8cb5a5,#3a7360); border: 3px solid #39705c; }
 
 /* Admin sign-in loads before the admin chunk. */
-.admin-gate { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 430px); place-content: center; padding: 32px 18px; background: radial-gradient(ellipse at 80% 12%, #294d39, transparent 55%), linear-gradient(125deg, #12291f, #0d2019); }
-.admin-login-card { padding: clamp(22px, 6vw, 36px); border: 1px solid #7da08a; border-radius: var(--radius-panel); background: #203c30; color: #edf3ea; box-shadow: 0 32px 90px #05150a40; }
-.admin-login-card > :first-child { margin-bottom: 28px; }
-.admin-login-card h1 { margin: 10px 0; font-size: 1.75rem; font-weight: 850; line-height: 1.6; }
-.admin-login-card > p { color: #d5e5d7; font-size: var(--text-sm); line-height: 2; }
-.admin-login-card fieldset { min-width: 0; border: 0; padding: 0; margin: 22px 0; }
-.admin-login-card label { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; font-size: var(--text-sm); }
-.admin-login-card input { width: 100%; min-width: 0; min-height: 48px; padding: 0 12px; border: 1px solid #8aa392; border-radius: var(--radius-control); background: #111b15; color: white; font-size: 1rem; }
-.admin-login-submit { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 48px; border: 1px solid var(--acid-line); border-radius: var(--radius-control); background: var(--acid); color: var(--ink); font-size: var(--text-md); font-weight: 800; }
-.admin-login-card > a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--acid); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 5px; }
-.admin-login-error { padding: 12px; border-radius: var(--radius-control); background: #4d2924; color: #ffe7e0; font-size: var(--text-sm); line-height: 1.8; }
+.admin-gate { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 440px); place-content: center; padding: 16px; background: #edf3ee; }
+.admin-login-card { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border-radius: var(--radius-panel); background: white; box-shadow: 0 18px 54px #10271d14, 0 0 0 1px #10271d10; }
+.admin-login-brand {
+  --brand-logo-width: 122px;
+  padding: 22px 24px;
+  background: linear-gradient(270deg, var(--forest) 6%, #10271de6 35%, #10271d12 82%), url('/garage.webp') right 34% / cover, var(--forest);
+}
+.admin-login-content { align-self: center; padding: 26px clamp(18px, 6vw, 36px) 18px; overflow-wrap: anywhere; }
+.admin-login-card h1 { color: var(--forest); font-size: clamp(1.375rem, 5vw, 1.75rem); font-weight: 850; line-height: 1.6; }
+.admin-login-content > p { margin-top: 4px; color: var(--muted); font-size: var(--text-md); line-height: 1.9; }
+.admin-login-card fieldset { min-width: 0; margin-block: 22px 12px; }
+.admin-login-card label { display: block; font-size: var(--text-md); font-weight: 650; color: var(--ink-2); }
+.admin-login-card input[name] { width: 100%; min-width: 0; min-height: 48px; padding-inline: 14px; border: 1px solid var(--field-line); border-radius: var(--radius-control); background: #f9fbfa; font-size: 1rem; }
+.admin-login-card input[name]:focus { border-color: var(--green); background: white; }
+.admin-login-card fieldset > label { margin-bottom: 8px; }
+.admin-password-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; margin-top: 8px; }
+.admin-password-field > input { order: 1; }
+.admin-login-card .admin-reveal { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.admin-reveal input { width: 18px; height: 18px; accent-color: var(--green); }
+.admin-login-submit { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 50px; margin-top: 24px; border: 1px solid var(--acid-line); border-radius: var(--radius-control); background: var(--acid); color: var(--ink); font-size: .9375rem; font-weight: 800; }
+.admin-login-content > a { display: flex; align-items: center; justify-content: center; gap: 8px; width: fit-content; max-width: 100%; margin-inline: auto; min-height: 44px; color: var(--green); font-size: var(--text-md); font-weight: 650; }
+.admin-login-content > a:hover { text-decoration: underline; text-underline-offset: 5px; }
+.admin-login-error, .admin-login-content > [role=alert] { padding: 10px 12px; margin-top: 12px; border-radius: var(--radius-control); background: var(--danger-bg); color: var(--danger); font-size: var(--text-sm); line-height: 1.8; }
+@media (min-width: 48em), (min-width: 35em) and (max-height: 30em) {
+  .admin-gate { grid-template-columns: minmax(0, 940px); padding: 32px; }
+  .admin-login-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-login-brand { --brand-logo-width: 158px; grid-column: 2; grid-row: 1; padding: clamp(26px, 4vw, 48px); background-image: linear-gradient(170deg, var(--forest) 4%, #10271db8 37%, #10271d14 62%, #10271da6), url('/garage.webp'); background-position: 55% 50%; background-size: cover; }
+  .admin-login-content { padding: clamp(28px, 5vw, 54px) clamp(28px, 4vw, 48px) 32px; }
+}
+@media (max-height: 38em), (max-width: 22em) {
+  .admin-gate { padding: 10px; }
+  .admin-login-brand { --brand-logo-width: 105px; padding: 14px 20px; }
+  .admin-login-content { padding: 16px 20px 10px; }
+  .admin-login-card fieldset { margin-block: 12px 6px; }
+  .admin-login-submit { margin-top: 16px; }
+}
+@media (min-width: 35em) and (max-height: 30em) {
+  .admin-login-card { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .admin-login-card h1 { font-size: 1.25rem; }
+  .admin-login-content { padding-block: 10px; }
+  .admin-login-content > p:not([role=alert]) { margin-top: 0; line-height: 1.6; }
+  .admin-login-card fieldset { margin-block: 8px 4px; }
+  .admin-login-card fieldset > label { margin-bottom: 4px; }
+  .admin-password-field { margin-top: 0; }
+  .admin-login-submit { margin-top: 10px; }
+}
 
 @media (max-width: 760px) {
   html { scroll-padding-top: 150px; }

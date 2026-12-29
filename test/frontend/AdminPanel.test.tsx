@@ -737,6 +737,41 @@ describe('sections', () => {
     expect(screen.getByPlaceholderText('شماره سفارش، نام مشتری، ایمیل یا موبایل')).toBeTruthy()
   })
 
+  it('uses inventory shortcuts for the empty inquiry store and resets all product filters together', async () => {
+    reply(path => path.startsWith('/admin/overview') ? {
+      ...overview, settings: { ...settings, checkoutOpen: false, inquiryMode: true },
+      orders: [], metrics: { ...overview.metrics, orders: 0, lowStock: 1 }, reports: { byStatus: [], byDay: [] },
+      products: [{ ...product, stock: 0 }, overview.products[1]]
+    } : undefined)
+    show()
+    await screen.findByText('فروش با استعلام تلفنی')
+    fireEvent.click(screen.getByRole('button', { name: /ناموجود.*۱ کالا/ }))
+    expect(screen.getByRole('button', { name: 'ویرایش روغن اصلی' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'ویرایش فیلتر روغن ویژه' })).toBeNull()
+    type('جست‌وجوی کالا', 'غایب')
+    expect(screen.getByText('کالایی با این مشخصات پیدا نشد.')).toBeTruthy()
+    tab('پاک کردن فیلترها')
+    expect(screen.getAllByRole('button', { name: /^ویرایش/ })).toHaveLength(2)
+    expect(value('جست‌وجوی کالا')).toBe('')
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+  })
+
+  it('opens report counts as filtered orders, clearing the last search and supporting a reset', async () => {
+    show(); await ready()
+    tab('سفارش‌ها ۱')
+    type('جست‌وجو در همه سفارش‌ها', 'قبلی')
+    tab('گزارش فروش')
+    tab('۱ سفارش در انتظار پرداخت')
+    await ready()
+    const filters = () => new URLSearchParams(mocked.mock.calls.filter(([path]) => path.startsWith('/admin/orders?')).at(-1)![0].split('?')[1])
+    expect(filters().get('status')).toBe('pending_payment')
+    expect(filters().get('query')).toBe('')
+    tab('پاک کردن فیلترها')
+    await ready()
+    expect(filters().get('status')).toBe('all')
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'))
+  })
+
   it('ignores a hash that is not a section', async () => {
     show(); await ready(); tab('کالاها')
     fireEvent.click(screen.getByRole('link', { name: 'رفتن به محتوای مدیریت' }))
