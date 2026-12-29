@@ -125,6 +125,16 @@ it('replaces a screen that crashes with a reload page and hides the crash detail
   render(<FaultBoundary><Broken/></FaultBoundary>)
   expect(screen.getByRole('button',{name:'بارگذاری دوباره'})).toBeTruthy();expect(document.body.textContent).not.toContain('buyer@example.test')
 })
+it('remounts management instead of reusing the previous manager’s forms after another tab switches users',async()=>{
+  bootstrap(true,admin)
+  render(<App/>)
+  const previous=await screen.findByText('پنل خصوصی')
+  bootstrap(true,{...admin,id:3,name:'مدیر دوم'})
+  await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key:'autokala.session-change.v1'}))})
+  expect(previous.isConnected).toBe(false)
+  expect(screen.getByText('پنل خصوصی')).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toContain('حساب مدیریت این مرورگر تغییر کرد')
+})
 it('returns an admin whose session ended to sign-in with an explanation',async()=>{
   bootstrap(true,admin);render(<App/>);await screen.findByText('پنل خصوصی')
   window.dispatchEvent(new Event('haman:session-expired'));await act(async()=>{});expect(screen.getByText('پنل خصوصی')).toBeTruthy()

@@ -47,6 +47,7 @@ it('keeps password visibility local to a form and never includes its toggle in c
   fireEvent.click(screen.getByRole('button',{name:'نمایش رمز عبور'}));expect(password.type).toBe('text')
   fireEvent.submit(password.closest('form')!)
   await waitFor(()=>expect(authenticated).toHaveBeenCalledWith(sampleUser))
+  expect(password.type).toBe('password')
   expect(JSON.parse(vi.mocked(api).mock.calls[0][1]!.body as string)).toEqual({email:sampleUser.email,password:'synthetic-password-123'})
   fireEvent.click(screen.getByRole('button',{name:'ساخت حساب'}))
   expect((screen.getByLabelText('رمز عبور',{exact:true}) as HTMLInputElement).type).toBe('password')
@@ -93,7 +94,9 @@ it('loads a saved receipt without putting its secret in a URL and permits cancel
   fireEvent.submit(screen.getByLabelText('شماره سفارش',{exact:true}).closest('form')!)
   expect(vi.mocked(api).mock.calls[0][0]).toBe('/orders/AK-SAVED')
   expect(vi.mocked(api).mock.calls[0][1]!.headers).toEqual({'X-Receipt-Token':'test-key-123'})
-  fireEvent.click(screen.getByRole('button',{name:'لغو دریافت'}));expect(signal!.aborted).toBe(true)
+  const cancel=screen.getByRole('button',{name:'لغو دریافت'});cancel.focus()
+  fireEvent.click(cancel);expect(signal!.aborted).toBe(true)
+  expect(document.activeElement).toBe(screen.getByRole('heading',{name:'پیگیری سفارش'}))
   expect((screen.getByRole('button',{name:'نمایش سفارش'}) as HTMLButtonElement).disabled).toBe(false)
 })
 it('shows signed-in history separately from guest tracking and exposes native order details',async()=>{
@@ -192,6 +195,12 @@ it('explains an unusable key without sending it and an unknown number in plain w
   render(<AccountDialog {...guestProps}/>);fillTracking('AK-12','کلید')
   expect(screen.getByRole('alert').textContent).toContain('کلید پیگیری درست نیست');expect(vi.mocked(api)).not.toHaveBeenCalled()
   fillTracking('AK-12','abc');expect((await screen.findByRole('alert')).textContent).toContain('سفارش پیدا نشد.')
+})
+it.each(['  \u200f  ','..','سفارش'])('rejects an unusable order number before looking it up: %s',id=>{
+  render(<AccountDialog {...guestProps}/>);fillTracking(id,'key')
+  expect(vi.mocked(api)).not.toHaveBeenCalled()
+  expect(screen.getByRole('alert').textContent).toContain('شماره سفارش درست نیست')
+  expect(document.activeElement).toBe(screen.getByRole('alert'))
 })
 it('removes the receipts saved on this device, after which none can be picked',()=>{
   localStorage.setItem('autokala.receipts.v1',JSON.stringify([{id:'AK-SAVED',token:'test-key-123'}]))

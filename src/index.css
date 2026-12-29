@@ -86,8 +86,8 @@ body:has(:is(.modal-backdrop, .drawer-backdrop):not([inert])) .toast { top: calc
 body:has(:is(.modal-backdrop, .drawer-backdrop):not([inert])) .connection-error { visibility: hidden; }
 .connection-error button { min-height: 44px; padding: 5px 12px; border: 1px solid currentColor; border-radius: var(--radius-control); background: var(--surface); }
 
-/* A part code inside a Persian name stays on one line. */
-.code { white-space: nowrap; }
+/* Move a part code to the next line as a unit. Split it only if it cannot fit there. */
+.code { display: inline-block; max-width: 100%; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
 
 /* Product pictures, shared by the catalog, cart, checkout and admin. */
 .bg-amber { background: #eee4d2; }

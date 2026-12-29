@@ -58,6 +58,22 @@ it('submits the header search across all products after clearing an old category
   fireEvent.submit(screen.getByRole('search',{name:'جست‌وجوی فروشگاه'}))
   expect(screen.getAllByRole('article')).toHaveLength(2)
 })
+it('keeps code matches on submit and reopens dismissed suggestions on the next tap',async()=>{
+  const user=userEvent.setup()
+  show()
+  const input=screen.getByRole('combobox',{name:'جست‌وجو در فروشگاه'})
+  await user.type(input,'FLT - SRK')
+  expect(screen.getAllByRole('option')).toHaveLength(2)
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(document.activeElement).toBe(input)
+  await user.click(input)
+  expect(screen.getAllByRole('option')).toHaveLength(2)
+  await user.keyboard('{Enter}')
+  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(screen.getAllByRole('article')).toHaveLength(2)
+  expect(document.activeElement).toBe(screen.getByRole('heading',{name:'کالاهای فروشگاه'}))
+})
 it('reveals source and license while preserving the product detail flow',()=>{show();fireEvent.click(screen.getByRole('button',{name:'مشخصات فیلتر هوای سرکان مناسب پژو ۲۰۶ تیپ ۲'}));expect(screen.getByRole('dialog')).toBeTruthy();expect(screen.getByText(/عکس نمونه؛ برند و بسته‌بندی/)).toBeTruthy();expect(screen.getAllByRole('link').some(link=>link.getAttribute('href')?.startsWith('https://commons.wikimedia.org/'))).toBe(true)})
 it('counts only distinct saved favorites still in the catalog',()=>{
   localStorage.setItem('autokala.favorites.v1',JSON.stringify([1,1,0,-1,999,'2',null]))
@@ -88,6 +104,25 @@ it('closes the phone menu when keyboard focus moves past it, but not inside it',
   const button=screen.getByRole('button',{name:'بستن فهرست'})
   for(const inside of [screen.getByRole('button',{name:'راهنمای انتخاب قطعه'}),button]){act(()=>inside.focus());expect(button.getAttribute('aria-expanded')).toBe('true')}
   act(()=>screen.getByRole('button',{name:'دیدن کالاها'}).focus());expect(button.getAttribute('aria-expanded')).toBe('false')
+})
+it('uses Back to dismiss the phone menu and keeps the section jump on a normal selection',async()=>{
+  show()
+  const trigger=screen.getByRole('button',{name:'باز کردن فهرست'})
+  fireEvent.click(trigger)
+  await waitFor(()=>expect(history.state?.hamanDialogs).toBe(1))
+  await act(async()=>{
+    const moved=new Promise(resolve=>window.addEventListener('popstate',resolve,{once:true}))
+    history.back()
+    await moved
+  })
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(trigger)
+  fireEvent.click(trigger)
+  await waitFor(()=>expect(history.state?.hamanDialogs).toBe(1))
+  fireEvent.click(screen.getByRole('button',{name:'دسته‌بندی‌ها'}))
+  await waitFor(()=>expect(history.state?.hamanDialogs||0).toBe(0))
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  expect(document.activeElement).toBe(screen.getByRole('heading',{name:'دسته‌بندی کالاها'}))
 })
 it('mentions choosing a car only when the car finder is shown',()=>{
   const view=render(<Storefront {...none} catalog={catalog}/>);expect(screen.getByText(/^خودرو را انتخاب/)).toBeTruthy()

@@ -53,6 +53,8 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
   const [overview, setOverview] = useState<AdminOverview | null>(null)
   const [orderPage, setOrderPage] = useState<OrderPage | null>(null)
   const [ordersLoading, setOrdersLoading] = useState(false)
+  const [publishingLoading, setPublishingLoading] = useState(false)
+  const [listRevision, setListRevision] = useState(0)
   const [ordersError, setOrdersError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -82,6 +84,7 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
   const settingsDirty = useRef(false)
   const shownTab = useRef(active)
   const sidebarPanel = useRef<HTMLDivElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
   const content = useRef<HTMLElement>(null)
   const ordersPanel = useRef<HTMLElement>(null)
   const answerIn = (place: Place) => answer?.place === place ? answer : undefined
@@ -96,6 +99,7 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
   const refresh = useCallback(async () => {
     const id = ++requestId.current
     const pageId = ++orderRequestId.current
+    if (shownTab.current === 'articles' || shownTab.current === 'subscribers') setListRevision(id)
     setLoading(true)
     setOrdersLoading(false)
     setError('')
@@ -105,7 +109,7 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
       setOverview(result)
       setExpired(false)
       setUpdated(new Date())
-      if (pageId !== orderRequestId.current) return result
+      if (pageId !== orderRequestId.current || shownTab.current !== 'orders') return result
       const { query, status } = orderQuery.current
       const offset = orderOffset.current
       if (!offset && !query && status === 'all') {
@@ -194,7 +198,8 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
   }, [active, orderSearch, orderFilter, loadOrders])
   useEffect(() => {
     if (!sidebarOpen || !compact) return
-    const previous = document.activeElement as HTMLElement | null
+    // Touch browsers can leave focus on the page when the menu button is tapped.
+    const opener = menuButton.current
     const oldOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const buttons = () => [...(sidebarPanel.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') || [])]
@@ -209,7 +214,7 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
     }
     document.addEventListener('keydown', key)
     const releaseHistory = holdHistory(() => { setSidebarOpen(false); return true })
-    return () => { document.removeEventListener('keydown', key); releaseHistory(); document.body.style.overflow = oldOverflow; previous?.focus() }
+    return () => { document.removeEventListener('keydown', key); releaseHistory(); document.body.style.overflow = oldOverflow; opener?.focus({ preventScroll: true }) }
   }, [sidebarOpen, compact])
 
   /** Runs one write at a time. `recover` may correct the screen after a conflict and replace the server's message. */
@@ -331,6 +336,8 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
   }
 
   const closed = overview?.settings?.checkoutOpen === false
+  const syncing = loading || publishingLoading
+  const refreshBlocked = syncing || ordersLoading || busy
   const page = orderPage?.pagination
   return <div className="admin" dir="rtl">
     <a className="skip-link" href="#admin-content" onClick={event => { event.preventDefault(); content.current?.focus() }}>رفتن به محتوای مدیریت</a>
@@ -343,13 +350,13 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
     </div>
     <main className="admin-content" id="admin-content" ref={content} tabIndex={-1} inert={sidebarOpen && compact}>
       <header className="admin-header">
-        <button className="admin-menu" aria-label="باز کردن فهرست مدیریت" aria-controls="admin-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}><Icon name="menu" /></button>
+        <button ref={menuButton} className="admin-menu" aria-label="باز کردن فهرست مدیریت" aria-controls="admin-navigation" aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(true)}><Icon name="menu" /></button>
         <div><span>{todayLabel()}</span><h1>{tabs.find(({ id }) => id === active)!.title}</h1></div>
         <button className="new-product" aria-label="افزودن کالا" disabled={!overview || expired} onClick={() => openProduct()}><Icon name="plus" /> افزودن<span>کالا</span></button>
       </header>
       <div className="admin-sync">
-        <div className="admin-update" aria-live="polite">{loading ? <LoadingCar inline label="در حال دریافت اطلاعات…"/> : updated ? `آخرین به‌روزرسانی: ${dateLabel(updated)}` : ''}</div>
-        <button type="button" className="admin-refresh" aria-disabled={loading || ordersLoading || busy} onClick={() => { if (!loading && !ordersLoading && !busy) void refresh() }}>به‌روزرسانی</button>
+        <div className="admin-update" aria-live="polite">{syncing ? <LoadingCar inline label="در حال دریافت اطلاعات…"/> : updated ? `آخرین به‌روزرسانی: ${dateLabel(updated)}` : ''}</div>
+        <button type="button" className="admin-refresh" aria-disabled={refreshBlocked} onClick={() => { if (!refreshBlocked) void refresh() }}>به‌روزرسانی</button>
       </div>
       {(overview?.demo || closed) && <div className="admin-demo-banner">
         {overview?.demo && <p>فروشگاه آزمایشی است و کالاها، قیمت‌ها، موجودی و سفارش‌ها نمونه‌اند.</p>}
@@ -454,8 +461,8 @@ export default function AdminPanel({ onStore, user, onLogout, onCatalogChange }:
           <p className="admin-hint admin-report-note">مشترکان خبرنامه: {formatPrice(overview.metrics.subscribers)} نفر</p>
         </section>}
 
-        {active === 'articles' && <AdminArticles onExpired={expirePublishing} />}
-        {active === 'subscribers' && <AdminSubscribers onExpired={expirePublishing} />}
+        {active === 'articles' && <AdminArticles onExpired={expirePublishing} revision={listRevision} onLoading={setPublishingLoading} />}
+        {active === 'subscribers' && <AdminSubscribers onExpired={expirePublishing} revision={listRevision} onLoading={setPublishingLoading} />}
         {active === 'settings' && <section className="orders-panel" aria-label="مشخصات فروشگاه"><div className="admin-setup"><h2>درگاه پرداخت</h2><p>{closed?'درگاه هنوز متصل نیست؛ پس از اتصال و آزمون آن، فروش باز می‌شود.':'درگاه متصل نیست؛ دریافت وجه هر سفارش را در جزئیات آن تأیید کنید.'}</p></div>{overview.settings&&<LaunchSettingsForm settings={overview.settings} busy={busy} result={answerIn('settings')} dirty={settingsDirty} {...question} asking={productModal||categoryModal?null:leaving} onSave={saveSettings}/>}</section>}
       </>}
     </main>

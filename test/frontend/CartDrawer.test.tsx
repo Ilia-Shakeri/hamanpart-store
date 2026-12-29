@@ -88,6 +88,18 @@ it('shows no price and no photo for a product that no longer exists',()=>{
   stateful([{productId:9,quantity:2}])
   const row=screen.getByRole('article');expect(row.textContent).not.toContain('تومان');expect(row.querySelector('img,.product-visual,:disabled')).toBeNull();expect(screen.getByRole('heading',{name:'کالای حذف‌شده'})).toBeTruthy();expect(screen.getByRole('button',{name:'حذف کالا'})).toBeTruthy()
 })
+it('withholds the estimate if an item loses its price and restores it after removal',()=>{
+  stateful([{productId:1,quantity:1},{productId:2,quantity:1}],{products:[{...product,price:null},second]})
+  expect(screen.getByText(/قیمت این کالا مشخص نیست/)).toBeTruthy()
+  expect(screen.queryByRole('button',{name:/تنظیم روی/})).toBeNull()
+  expect(screen.queryByText('جمع برآوردی')).toBeNull()
+  expect(screen.queryByText(/تا ارسال بدون هزینه/)).toBeNull()
+  const checkout=screen.getByRole('button',{name:'تکمیل مشخصات و ثبت سفارش'}) as HTMLButtonElement
+  expect(checkout.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button',{name:`حذف ${product.name}`}))
+  expect(checkout.disabled).toBe(false)
+  expect(screen.getByText('جمع برآوردی').parentElement!.textContent).toContain(formatPrice(135000))
+})
 it('uses plain formal copy, names the sample data once and has no arrow icons',()=>{
   const view=stateful([{productId:1,quantity:1}])
   expect(screen.getByRole('dialog').textContent!.match(/نمونه‌اند|آزمایشی/g)).toHaveLength(1)

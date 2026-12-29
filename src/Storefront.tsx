@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Disp
 import { flushSync } from 'react-dom'
 import { api, json } from './api'
 import { Modal } from './Modal'
+import { holdHistory } from './dialog-history'
 import { Mixed } from './Mixed'
 import { ProductImage } from './ProductImage'
 import { Select } from './Select'
@@ -9,7 +10,7 @@ import { ActionButton, CartButton } from './ActionButton'
 import { CheckoutDialog, hasPendingOrder } from './CommerceDialogs'
 import { Icon, Logo, formatPrice, categoryIcon, persianDigits } from './ui'
 import type { Article, CartItem, Catalog, Product, Settings, User } from './types'
-import { CatalogSearch, found, searchable, searchText } from './CatalogSearch'
+import { CatalogSearch, found, searchable, searchText, searchWords } from './CatalogSearch'
 import { InquiryLink } from './InquiryLink'
 import './inquiry.css'
 import { phoneIssue, plainPhone } from './customer-validation'
@@ -69,11 +70,18 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
     // Move only the horizontal rail. Scrolling the whole page would interrupt the jump from a category tile.
     const rail = categoryBar.current
     const current = rail?.querySelector('button[aria-pressed=true]')
-    if (!rail || !current || rail.scrollWidth <= rail.clientWidth) return
-    const bounds = rail.getBoundingClientRect()
-    const item = current.getBoundingClientRect()
-    if (item.left < bounds.left) rail.scrollLeft += item.left - bounds.left - 6
-    else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right + 6
+    if (!rail || !current) return
+    const reveal = () => {
+      if (rail.scrollWidth <= rail.clientWidth) return
+      const bounds = rail.getBoundingClientRect()
+      const item = current.getBoundingClientRect()
+      if (item.left < bounds.left) rail.scrollLeft += item.left - bounds.left - 6
+      else if (item.right > bounds.right) rail.scrollLeft += item.right - bounds.right + 6
+    }
+    reveal()
+    const resize = new ResizeObserver(reveal)
+    resize.observe(rail)
+    return () => resize.disconnect()
   }, [category, categories])
   const [special,setSpecial]=useState(false)
   const [favoritesOnly,setFavoritesOnly]=useState(false)
@@ -106,12 +114,14 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
   useEffect(()=>{if(detailId!==null&&!detail)setDetailId(null)},[detailId,detail])
   useEffect(()=>{
     if(!menu)return
-    const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();setMenu(false);menuButton.current?.focus()}}
+    const dismiss=()=>{setMenu(false);menuButton.current?.focus({preventScroll:true});return true}
+    const release=holdHistory(dismiss)
+    const closeOnEscape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();dismiss()}}
     const closeOutside=(event:Event)=>{if(event.target instanceof Node&&!navigation.current?.contains(event.target)&&!menuButton.current?.contains(event.target))setMenu(false)}
     const desktop=window.matchMedia('(min-width: 761px)')
     const closeDesktop=()=>{if(desktop.matches)setMenu(false)}
     document.addEventListener('keydown',closeOnEscape);document.addEventListener('pointerdown',closeOutside);document.addEventListener('focusin',closeOutside);desktop.addEventListener('change',closeDesktop)
-    return()=>{document.removeEventListener('keydown',closeOnEscape);document.removeEventListener('pointerdown',closeOutside);document.removeEventListener('focusin',closeOutside);desktop.removeEventListener('change',closeDesktop)}
+    return()=>{release();document.removeEventListener('keydown',closeOnEscape);document.removeEventListener('pointerdown',closeOutside);document.removeEventListener('focusin',closeOutside);desktop.removeEventListener('change',closeDesktop)}
   },[menu])
   useLayoutEffect(()=>{if(subscribed)subscribedNote.current?.focus({preventScroll:true})},[subscribed])
   const focusCatalog = () => catalogHeading.current?.focus({preventScroll:true})
@@ -127,7 +137,7 @@ export default function Storefront({catalog,cart,setCart,user,onAccount,onRefres
   }
   const index = useMemo(() => new Map(products.map(product=>[product.id,searchable(product)])),[products])
   const visible = useMemo(() => {
-    const words=searchText(query).split(' ').filter(Boolean)
+    const words=searchWords(searchText(query))
     const result=products.filter(p=>(category===null||p.category===category)&&(!special||reduced(p))&&(!favoritesOnly||favorites.includes(p.id))&&(!vehicle||p.vehicles.includes(vehicle))&&words.every(word=>found(index.get(p.id)!,word)))
     if(sort==='low')result.sort((a,b)=>(a.price??Infinity)-(b.price??Infinity))
     if(sort==='high')result.sort((a,b)=>(b.price??-Infinity)-(a.price??-Infinity))

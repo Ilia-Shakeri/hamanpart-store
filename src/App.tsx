@@ -58,7 +58,7 @@ export default function App() {
       if(id !== request.current)return
       if(session instanceof Error && host.isAdminHost)throw session
       setContext(host);setUser(session instanceof Error ? null : visibleUser(session.user, host))
-      // Only the shop shows the hero photo, so the admin host does not download it.
+      // Prioritize the hero only for the shop. The login screen loads its own background.
       if(!host.isAdminHost){preload('/garage.webp', {as:'image',fetchPriority:'high'});await loadCatalog()}
     } catch(failure) {if(id === request.current)setError((failure as Error).message)}
   }, [loadCatalog])
@@ -72,7 +72,8 @@ export default function App() {
     const before = current.current.user, after = visibleUser(session.user, host)
     if(id === sessionRequest.current && before?.id !== after?.id) {
       setUser(after)
-      if(before && host.isAdminHost)setSessionNotice('نشست شما پایان یافت و تغییرات ذخیره‌نشده از دست رفت. دوباره وارد شوید.')
+      if(before && host.isAdminHost && after)notify('حساب مدیریت این مرورگر تغییر کرد. اطلاعات دوباره دریافت می‌شود.')
+      else if(before && host.isAdminHost)setSessionNotice('نشست شما پایان یافت و تغییرات ذخیره‌نشده از دست رفت. دوباره وارد شوید.')
       else if(before)notify(after ? 'حساب فعال این مرورگر تغییر کرده است.' : 'نشست شما پایان یافت. برای ادامه با حساب، دوباره وارد شوید.')
     }
     return after?.id ?? null
@@ -125,7 +126,7 @@ export default function App() {
     return <main className="boot-state" dir="rtl"><h1><BrandLogo /></h1>{problem?<><p role="alert">{problem}</p><button onClick={retry}>تلاش دوباره</button></>:<LoadingCar label={managing?'در حال باز کردن مدیریت…':'در حال دریافت فروشگاه…'}/>}</main>
   }
   return <>
-    {context.isAdminHost ? user && AdminPanel ? <AdminPanel user={user} onStore={()=>window.location.assign(context.publicOrigin)} onLogout={()=>logout().catch((failure: Error)=>notify(failure.message))} onCatalogChange={()=>{}}/> : <AdminLogin notice={sessionNotice} onAuthenticated={signIn} publicOrigin={context.publicOrigin}/> : shop.screen && <shop.screen.Storefront catalog={catalog!} cart={cart} setCart={setCart} user={user} onAccount={openAccount} onRefresh={refreshCatalog} notify={notify}/>}
+    {context.isAdminHost ? user && AdminPanel ? <AdminPanel key={user.id} user={user} onStore={()=>window.location.assign(context.publicOrigin)} onLogout={()=>logout().catch((failure: Error)=>notify(failure.message))} onCatalogChange={()=>{}}/> : <AdminLogin notice={sessionNotice} onAuthenticated={signIn} publicOrigin={context.publicOrigin}/> : shop.screen && <shop.screen.Storefront catalog={catalog!} cart={cart} setCart={setCart} user={user} onAccount={openAccount} onRefresh={refreshCatalog} notify={notify}/>}
     {account && onShop && shop.screen && <shop.screen.AccountDialog user={user} canRegister={catalog?.settings.checkoutOpen!==false} onCheckSession={checkSession} onClose={()=>setAccount(false)} onAuthenticated={signIn} onLogout={logout}/>}
     {error && <div className="connection-error" role="alert">{error}<button onClick={()=>{retried.current=true;void loadCatalog()}}>تلاش دوباره</button></div>}
     {toast && <Toast message={toast}/>}

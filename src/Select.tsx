@@ -1,5 +1,6 @@
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
+import { holdHistory } from './dialog-history'
 import { Icon } from './ui'
 import './select.css'
 
@@ -21,6 +22,11 @@ const clearValue = '__autokala_clear_selection__'
 export function Select({ label, value, onValueChange, options, placeholder = 'انتخاب کنید', disabled = false, required = false, name, allowClear = false, clearLabel = 'حذف انتخاب' }: Props) {
   const id = useId()
   const trigger = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  // The list is the top layer even when it was opened inside an edit dialog.
+  useEffect(() => {
+    if (open) return holdHistory(() => { setOpen(false); return true })
+  }, [open])
   const [invalid, setInvalid] = useState(false)
   const showInvalid = invalid && !value && !disabled
   return <span className="select-shell" onInvalidCapture={event => {
@@ -28,7 +34,7 @@ export function Select({ label, value, onValueChange, options, placeholder = 'ا
     setInvalid(true)
     trigger.current?.focus()
   }}>
-    <SelectPrimitive.Root dir="rtl" value={value} disabled={disabled} required={required} name={name} onValueChange={next => {
+    <SelectPrimitive.Root dir="rtl" open={open} onOpenChange={setOpen} value={value} disabled={disabled} required={required} name={name} onValueChange={next => {
       setInvalid(false)
       onValueChange(next === clearValue ? '' : next)
     }}>

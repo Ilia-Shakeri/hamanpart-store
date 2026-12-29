@@ -7,6 +7,8 @@ import type { Product } from './types'
 
 export const searchText = (value: string) => normalize(value.replace(/[\u0640\u064b-\u065f]/g, ''))
 const joined = (value: string) => value.replace(/[^\p{L}\p{N}]+/gu, '')
+// A separator typed between parts of a code (e.g. FLT - SRK) is not a search term.
+export const searchWords = (normalized: string) => normalized.split(' ').filter(word => joined(word))
 
 export function searchable(product: Product) {
   const names = [product.name, product.brand, product.sku, product.category].map(searchText)
@@ -34,7 +36,7 @@ export function catalogSuggestions(products: Product[], index: Map<number, Retur
   const normalized = searchText(query).trim()
   const compact = joined(normalized)
   if (!compact) return []
-  const words = normalized.split(' ').filter(word => joined(word))
+  const words = searchWords(normalized)
   return products.flatMap(product => {
     const entry = index.get(product.id)!
     const [name, , sku] = entry.names
@@ -79,7 +81,7 @@ export function CatalogSearch({ query, onChange, onChoose, onSubmit, products, i
     <input ref={input} type="search" enterKeyHint="search" role="combobox" aria-label="جست‌وجو در فروشگاه" placeholder="نام یا کد کالا" maxLength={120}
       autoComplete="off" aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? id : undefined}
       aria-activedescendant={expanded && results[active] ? `${id}-${results[active].id}` : undefined}
-      value={query} onFocus={() => setOpen(true)}
+      value={query} onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
       onChange={event => { onChange(event.target.value); setActive(-1); setOpen(true) }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return

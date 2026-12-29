@@ -97,7 +97,7 @@ export function AccountDialog({user:owner,canRegister=true,onCheckSession,onClos
   const switchMode=(next:Mode)=>{if(locked)return;clearTracking();setShowPassword(false);setForgotten(false);setMode(next)}
   const submit=async(event:FormEvent<HTMLFormElement>)=>{
     event.preventDefault();if(locked)return
-    setBusy('auth');setError('')
+    setBusy('auth');setShowPassword(false);setError('')
     const data=new FormData(event.currentTarget)
     try {const result=await api<{user:User}>(`/auth/${mode}`,{method:'POST',body:json(Object.fromEntries(data))});if(mounted.current){setExpired(false);onAuthenticated(result.user)}}
     catch(e){if(mounted.current)setError((e as Error).message)}finally{if(mounted.current)setBusy(null)}
@@ -108,9 +108,11 @@ export function AccountDialog({user:owner,canRegister=true,onCheckSession,onClos
     tracking.current.controller?.abort();const controller=new AbortController();tracking.current.controller=controller
     setError('');setTracked(null)
     const receiptToken=typedCode(token)
+    const orderNumber=typedCode(id).toUpperCase()
+    if(!/^[A-Z0-9-]+$/.test(orderNumber)){setError('شماره سفارش درست نیست. آن را از روی رسید کپی کنید.');return}
     if(/[^!-~]/.test(receiptToken)){setError('کلید پیگیری درست نیست. آن را از روی رسید کپی کنید.');return}
     setBusy('track')
-    try {const result=await api<{order:Order}>(`/orders/${encodeURIComponent(typedCode(id).toUpperCase())}`,{headers:{'X-Receipt-Token':receiptToken},signal:controller.signal});if(version===tracking.current.version&&mounted.current)setTracked(result.order)}
+    try {const result=await api<{order:Order}>(`/orders/${orderNumber}`,{headers:{'X-Receipt-Token':receiptToken},signal:controller.signal});if(version===tracking.current.version&&mounted.current)setTracked(result.order)}
     catch(e){if(version===tracking.current.version&&mounted.current&&!controller.signal.aborted)setError(e instanceof ApiError&&e.status===404?'سفارش پیدا نشد. شماره و کلید پیگیری را بررسی کنید.':(e as Error).message)}
     finally{if(version===tracking.current.version&&mounted.current)setBusy(null)}
   }
@@ -133,7 +135,7 @@ export function AccountDialog({user:owner,canRegister=true,onCheckSession,onClos
         {authMode&&<form id={formId} onSubmit={submit}>
           <div className="form-grid">{mode==='register'&&<label>نام و نام خانوادگی<input disabled={locked} required name="name" autoComplete="name" minLength={2} maxLength={120}/></label>}
           <label>ایمیل<input disabled={locked} required name="email" type="email" maxLength={254} dir="ltr" autoComplete="username" placeholder="name@example.com"/></label>
-          <label htmlFor={`${formId}-password`}>رمز عبور</label><div className="account-password"><input id={`${formId}-password`} disabled={locked} required name="password" type={showPassword?'text':'password'} dir="ltr" minLength={12} maxLength={128} autoComplete={mode==='register'?'new-password':'current-password'} aria-describedby={mode==='register'?`${formId}-password-hint`:undefined}/><button type="button" disabled={locked} aria-controls={`${formId}-password`} aria-label={showPassword?'پنهان کردن رمز عبور':'نمایش رمز عبور'} onClick={()=>setShowPassword(value=>!value)}>{showPassword?'پنهان':'نمایش'}</button></div>
+          <label htmlFor={`${formId}-password`}>رمز عبور</label><div className="account-password"><input id={`${formId}-password`} disabled={locked} required name="password" type={showPassword?'text':'password'} dir="ltr" minLength={12} maxLength={128} autoComplete={mode==='register'?'new-password':'current-password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby={mode==='register'?`${formId}-password-hint`:undefined}/><button type="button" disabled={locked} aria-controls={`${formId}-password`} aria-label={showPassword?'پنهان کردن رمز عبور':'نمایش رمز عبور'} onClick={()=>setShowPassword(value=>!value)}>{showPassword?'پنهان':'نمایش'}</button></div>
           {mode==='register'&&<p className="account-hint" id={`${formId}-password-hint`}>حداقل ۱۲ نویسه</p>}
           </div><div className="modal-actions"><ActionButton pending={busy==='auth'} disabled={closing} pendingLabel="در حال بررسی…">{mode==='login'?'ورود به حساب':'ساخت حساب'}</ActionButton></div>
         </form>}
@@ -143,7 +145,7 @@ export function AccountDialog({user:owner,canRegister=true,onCheckSession,onClos
           </div>}
           {forgotten&&<p className="account-forgotten" role="status">رسیدهای این دستگاه حذف شدند.</p>}
           <form onSubmit={track}><div className="form-grid"><label>شماره سفارش<input disabled={closing} required value={id} maxLength={80} onChange={e=>{clearTracking();setSavedReceipt('');setId(e.target.value)}} dir="ltr" autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="AK-…"/></label><label>کلید پیگیری<input disabled={closing} required={!user} value={token} maxLength={256} onChange={e=>{clearTracking();setSavedReceipt('');setToken(e.target.value)}} dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={user?`${formId}-token-hint`:undefined}/></label>{user&&<p className="account-hint" id={`${formId}-token-hint`}>برای سفارش‌های همین حساب لازم نیست.</p>}</div>
-            <div className="modal-actions"><ActionButton pending={busy==='track'} disabled={closing} done={Boolean(tracked)&&!error} pendingLabel="در حال دریافت…" doneLabel="سفارش پیدا شد">نمایش سفارش</ActionButton>{busy==='track'&&<button type="button" className="account-cancel" onClick={clearTracking}>لغو دریافت</button>}</div>
+            <div className="modal-actions"><ActionButton pending={busy==='track'} disabled={closing} done={Boolean(tracked)&&!error} pendingLabel="در حال دریافت…" doneLabel="سفارش پیدا شد">نمایش سفارش</ActionButton>{busy==='track'&&<button type="button" className="account-cancel" onClick={()=>{clearTracking();viewHeading.current?.focus()}}>لغو دریافت</button>}</div>
           </form>
           {tracked&&<div className="account-tracked"><AccountOrderCard ref={trackedTarget} order={tracked} expanded/></div>}
         </>}

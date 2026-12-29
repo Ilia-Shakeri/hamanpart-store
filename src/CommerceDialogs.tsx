@@ -65,8 +65,14 @@ function OrderReceipt({receipt:{order,receiptToken},owned,demo}:{receipt:Receipt
   const [problem,setProblem]=useState('')
   const copy=async()=>{
     copied.clear();setProblem('')
-    try{await navigator.clipboard.writeText(`شماره سفارش: ${order.id}${receiptToken?`\nکلید پیگیری: ${receiptToken}`:''}`);copied.complete()}
-    catch{window.getSelection()?.selectAllChildren(codes.current!);setProblem('کپی نشد. متن انتخاب‌شده را خودتان کپی کنید.')}
+    try{
+      await navigator.clipboard.writeText(`شماره سفارش: ${order.id}${receiptToken?`\nکلید پیگیری: ${receiptToken}`:''}`)
+      if(codes.current)copied.complete()
+    }catch{
+      if(!codes.current)return
+      window.getSelection()?.selectAllChildren(codes.current)
+      setProblem('کپی نشد. متن انتخاب‌شده را خودتان کپی کنید.')
+    }
   }
   const save=()=>{
     setProblem('')

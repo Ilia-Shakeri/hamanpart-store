@@ -1,4 +1,10 @@
 .cart-drawer.cart-sheet { position: absolute; inset: 12px auto 12px 12px; width: min(520px, calc(100vw - 24px)); border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: 16px 0 80px #08170c30; }
+.drawer-backdrop:has(> .cart-sheet) { container: cart-screen / size; }
+@container cart-screen (max-height: 25rem) {
+  .drawer-backdrop > .cart-drawer.cart-sheet { overflow-y: auto; }
+  .drawer-backdrop > .cart-drawer.cart-sheet > :is(.cart-body, .cart-bottom) { flex: none; max-height: none; overflow: visible; }
+  .cart-sheet .cart-checkout { position: static; }
+}
 .cart-sheet > .drawer-head { flex: none; padding: 18px var(--pad) 14px; }
 .cart-sheet > .drawer-head h2 { font-size: 1.4375rem; font-weight: 850; }
 .cart-body { position: relative; padding-block: 18px; }
@@ -14,7 +20,7 @@
 .cart-line-image .product-visual { margin: -40px; transform: scale(.48); }
 .cart-line-content { min-width: 0; align-self: center; }
 .cart-line-brand { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; color: var(--muted); font-size: var(--text-xs); line-height: 1.8; }
-.cart-line-brand bdi { overflow-wrap: anywhere; }
+.cart-line-brand, .cart-feedback, .cart-payable { overflow-wrap: anywhere; }
 .cart-line h3 { margin-block: 3px 5px; font-size: var(--text-md); font-weight: 750; line-height: 1.8; }
 .cart-line h3 button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: right; overflow-wrap: anywhere; }
 .cart-unit-price { display: block; color: var(--muted); font-size: var(--text-xs); }

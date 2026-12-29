@@ -32,7 +32,7 @@
 .muted-note { margin-block: 16px; color: var(--muted); font-size: var(--text-sm); line-height: 1.9; }
 .info-copy { padding-top: 18px; font-size: .9375rem; line-height: 2.1; overflow-wrap: anywhere; }
 .info-copy p { white-space: pre-line; }
-.info-copy a { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.info-copy a { display: inline-block; max-width: 100%; min-height: 44px; padding-block: 7px; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 
 @media (hover: hover) and (pointer: fine) {
   .price-row > button:hover:not(:disabled) { border-color: var(--green); background: #d7e8c8; }

@@ -9,11 +9,12 @@ import type { Article } from './types'
 import './admin-publishing.css'
 
 type Props = { onExpired: () => void }
+type ListProps = Props & { revision?: number; onLoading?: (loading: boolean) => void }
 type Subscriber = { id: number; phone: string; consentAt: string }
 type Page<T> = { rows: T[]; hasMore: boolean }
 const date = new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Tehran' })
 
-function usePage<K extends string, T>(key: K, size: number, onExpired: () => void) {
+function usePage<K extends string, T>(key: K, size: number, { onExpired, revision, onLoading }: ListProps) {
   const panel = useRef<HTMLElement>(null)
   const [offset, setOffset] = useState(0)
   const [attempt, setAttempt] = useState(0)
@@ -33,6 +34,9 @@ function usePage<K extends string, T>(key: K, size: number, onExpired: () => voi
   }
   useEffect(() => {
     const request = new AbortController()
+    onLoading?.(true)
+    setError('')
+    setPage(null)
     api<{ hasMore: boolean } & Record<K, T[]>>(`/admin/${key}?offset=${offset}`, { signal: request.signal })
       .then(data => { if (!request.signal.aborted) setPage({ rows: data[key], hasMore: data.hasMore }) })
       .catch(cause => {
@@ -40,8 +44,9 @@ function usePage<K extends string, T>(key: K, size: number, onExpired: () => voi
         if (cause instanceof ApiError && cause.status === 401) onExpired()
         else setError('فهرست دریافت نشد. دوباره تلاش کنید.')
       })
-    return () => request.abort()
-  }, [key, offset, attempt, onExpired])
+      .finally(() => { if (!request.signal.aborted) onLoading?.(false) })
+    return () => { request.abort(); onLoading?.(false) }
+  }, [key, offset, attempt, revision, onExpired, onLoading])
   const move = (direction: number) => refresh(Math.max(0, offset + direction * size))
   return { page, error, refresh, panel, pagination: { number: offset / size + 1, move } }
 }
@@ -57,8 +62,8 @@ function PageControls({ number, hasMore, move }: { number: number; hasMore: bool
   </nav>
 }
 
-export function AdminSubscribers({ onExpired }: Props) {
-  const { page, error, refresh, panel, pagination } = usePage<'subscribers', Subscriber>('subscribers', 50, onExpired)
+export function AdminSubscribers(props: ListProps) {
+  const { page, error, refresh, panel, pagination } = usePage<'subscribers', Subscriber>('subscribers', 50, props)
   return <section className="orders-panel admin-publishing" aria-label="شماره‌ها و زمان ثبت رضایت" ref={panel} tabIndex={-1}>
     <div className="panel-heading"><p>شماره‌ها پس از ثبت رضایت ذخیره می‌شوند. ارسال پیامک فعال نیست.</p></div>
     {error ? <p role="alert" className="admin-error">{error} <button type="button" onClick={() => refresh()}>تلاش دوباره</button></p> : !page
@@ -124,8 +129,9 @@ function ArticleEditor({ article, onClose, onSaved, onExpired }: Props & { artic
   </Modal>
 }
 
-export function AdminArticles({ onExpired }: Props) {
-  const { page, error, refresh, panel, pagination } = usePage<'articles', Article>('articles', 30, onExpired)
+export function AdminArticles(props: ListProps) {
+  const { onExpired } = props
+  const { page, error, refresh, panel, pagination } = usePage<'articles', Article>('articles', 30, props)
   const [editing, setEditing] = useState<{ article: Article | null } | null>(null)
   return <section className="orders-panel admin-publishing" aria-label="فهرست مطالب" ref={panel} tabIndex={-1}>
     <div className="panel-heading">

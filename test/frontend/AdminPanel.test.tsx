@@ -191,6 +191,52 @@ it('updates the dashboard even when a filtered order refresh fails', async () =>
   expect(within(screen.getByRole('region', { name: 'آمار فروشگاه' })).getByText('۲۷', { exact: false })).toBeTruthy()
 })
 
+it('refreshes the current newsletter page without repeating a previous order search', async () => {
+  let resolvePage!: (data: unknown) => void
+  let refresh = false
+  reply(path => {
+    if (path === '/admin/subscribers?offset=0') return { subscribers: [], hasMore: true }
+    if (path === '/admin/subscribers?offset=50') return refresh
+      ? new Promise(resolve => { resolvePage = resolve })
+      : { subscribers: [{ id: 1, phone: '09120000001', consentAt: '2026-01-01T12:00:00Z' }], hasMore: false }
+  })
+  show(); await ready()
+  fireEvent.click(screen.getByRole('button', { name: /^سفارش‌ها/ }))
+  type('جست‌وجو در همه سفارش‌ها', 'مشتری')
+  await ready()
+  tab('اعضای خبرنامه')
+  fireEvent.click(await screen.findByRole('button', { name: 'صفحه بعد' }))
+  await screen.findByText('۰۹۱۲۰۰۰۰۰۰۱')
+  refresh = true
+  mocked.mockClear()
+  const button = screen.getByRole('button', { name: 'به‌روزرسانی' })
+  button.focus()
+  fireEvent.click(button)
+  await waitFor(() => expect(resolvePage).toBeTypeOf('function'))
+  expect(button.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(button)
+  await act(async () => resolvePage({ subscribers: [{ id: 2, phone: '09120000002', consentAt: '2026-01-02T12:00:00Z' }], hasMore: false }))
+  expect(await screen.findByText('۰۹۱۲۰۰۰۰۰۰۲')).toBeTruthy()
+  expect(button.getAttribute('aria-disabled')).toBe('false')
+  expect(document.activeElement).toBe(button)
+  expect(mocked.mock.calls.map(([url]) => url).sort()).toEqual(['/admin/overview?offset=0&limit=50', '/admin/subscribers?offset=50'])
+})
+
+it('uses the header refresh to recover from a failed article list', async () => {
+  let online = false
+  reply(path => {
+    if (path !== '/admin/articles?offset=0') return
+    if (!online) throw new Error()
+    return { articles: [{ id: 7, title: 'مطلب تازه', publishedAt: null }], hasMore: false }
+  })
+  show(); await ready(); tab('اخبار و راهنما')
+  await screen.findByRole('alert')
+  online = true
+  tab('به‌روزرسانی')
+  expect(await screen.findByText('مطلب تازه')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
 it('keeps a failed category draft, blocks duplicate writes, and allows a successful retry', async () => {
   let rejectWrite!: (cause: Error) => void
   show()
@@ -859,10 +905,12 @@ describe('sections', () => {
     vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: query.includes('760'), media: query, onchange: null, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }))
     show(); await ready()
     const menu = screen.getByRole('button', { name: 'باز کردن فهرست مدیریت' })
-    menu.focus(); fireEvent.click(menu)
+    // A touch tap does not necessarily move focus to the trigger.
+    fireEvent.click(menu)
     await waitFor(() => expect(window.history.state?.hamanDialogs).toBe(1))
     window.history.back()
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(menu)
     fireEvent.click(menu)
     expect(screen.getByRole('dialog', { name: 'فهرست مدیریت' })).toBeTruthy()
     escape()

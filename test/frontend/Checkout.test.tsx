@@ -332,6 +332,18 @@ it('puts the order number and key first and copies both, or selects them when co
   fireEvent.click(button('کپی شماره و کلید'));await screen.findByRole('button',{name:'کپی شد'});expect(writeText).toHaveBeenCalledWith(`شماره سفارش: ${order.id}\nکلید پیگیری: ${token}`)
   fireEvent.click(button('کپی شد'));expect((await screen.findByRole('alert')).textContent).toContain('کپی نشد');expect(getSelection()!.toString()).toContain(token)
 })
+it('ignores a clipboard refusal after the receipt closes',async()=>{
+  let deny!:(reason:Error)=>void
+  const request=new Promise<void>((_,reject)=>{deny=reject})
+  vi.stubGlobal('navigator',{clipboard:{writeText:()=>request}})
+  const select=vi.spyOn(window.getSelection()!,'selectAllChildren')
+  answers({order,receiptToken:token})
+  const view=show();await fill();submit()
+  fireEvent.click(await screen.findByRole('button',{name:'کپی شماره و کلید'}))
+  view.unmount();deny(new Error('denied'))
+  await request.catch(()=>{})
+  expect(select).not.toHaveBeenCalled()
+})
 it('saves a readable receipt without contact details',async()=>{
   const expiresAt=new Date(Date.parse(order.createdAt)+86400000).toISOString();answers({order:{...order,expiresAt},receiptToken:token})
   let blob!:Blob,name='';URL.createObjectURL=vi.fn(value=>{blob=value as Blob;return 'blob:receipt'});URL.revokeObjectURL=vi.fn();vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement){name=this.download})

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Select } from '../../src/Select'
+import { Modal } from '../../src/Modal'
 const options = [
   {value: 'oil', label: 'روغن موتور'},
   {value: 'filter', label: 'فیلتر هوا'},
@@ -13,6 +14,22 @@ function Fixture({disabled = false, onChange = (_value: string) => {}}: {disable
   return <form aria-label="خرید"><Select label="نوع قطعه" name="part" placeholder="قطعه را برگزینید" required disabled={disabled} allowClear clearLabel="حذف انتخاب" value={value} options={options} onValueChange={next => {setValue(next);onChange(next)}} /><button type="submit">ثبت</button></form>
 }
 describe('فهرست قطعه', () => {
+  it('uses Back for the open list before dismissing its parent form', async () => {
+    const user = userEvent.setup()
+    const dismiss = vi.fn()
+    const view = render(<Modal title="قطعه" onClose={dismiss}><Fixture /></Modal>)
+    const trigger = screen.getByRole('combobox', { name: 'نوع قطعه' })
+    await user.click(trigger)
+    await screen.findByRole('listbox')
+    await waitFor(() => expect(history.state?.hamanDialogs).toBe(2))
+    history.back()
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(history.state?.hamanDialogs).toBe(1)
+    view.unmount()
+    await waitFor(() => expect(history.state?.hamanDialogs).toBeFalsy())
+  })
   it('keeps required form validation and focuses the visible control', () => {
     render(<Fixture />)
     const form = screen.getByRole('form', {name: 'خرید'}) as HTMLFormElement

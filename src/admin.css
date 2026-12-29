@@ -43,6 +43,8 @@
 .orders-panel > .admin-error { margin: 14px; }
 /* Saving a product far down the list must still show its answer. */
 .admin-page-answer { position: sticky; top: max(10px, env(safe-area-inset-top)); z-index: 5; }
+/* A keyboard user moving up the list must see the field or button under the notice. */
+.admin-page-answer:has(~ .orders-panel :focus-visible) { position: static; }
 .admin-page-answer .admin-notice { box-shadow: var(--shadow-card); }
 /* Unsaved-changes question inside a dialog: message, then keep or discard. */
 .admin-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; padding: 12px 14px; border: 1px solid #ddcf9a; border-radius: 12px; background: var(--caution-bg); color: var(--caution); font-size: var(--text-sm); line-height: 1.8; }
